@@ -44,7 +44,7 @@ open-game-tools/
 │       ├─ App.vue              # 唯一组件
 │       ├─ style.css            # 全局 reset + body 主题（保持极简）
 │       └─ vite-env.d.ts
-└─ result/<displayName>/index.html   # 构建产物（gitignored）
+└─ result/<displayName>/index.html   # 构建产物（committed，可独立分发的单文件 HTML）
 ```
 
 ## 命令
@@ -76,10 +76,11 @@ open-game-tools/
 - **Plan/spec 工作流**：`docs/superpowers/specs/` 下的设计 spec 和 `docs/superpowers/plans/` 下的实现 plan 都进 git。完成一个有 plan 的任务时，把 spec/plan 文件与代码一起 commit。
 - **Vue 版本**：CDN 版 Vue 3（`vue.global.js`）是某些游戏的 *源形式*；Vite 构建通过根 npm 依赖（`vue@^3.5.13`）解析 vue。移植 CDN demo 时，删除 `<script src="...vue.global.js">` 这一行 —— vue 已在 `<script setup>` 里通过 `import { ... } from 'vue'` 引入。
 - **不要写 `task-summary`**。本仓库人类用户**手动测试 + 手动验收**所有改动；不需要在每次 commit 后追加 `C:\Users\user\task-summary\tasks-YYYY-MM.jsonl`（如果用户级 OpenCode config 里仍存在旧规则，以本仓库约定为准忽略之）。
+- **`result/` 是 commit 进 git 的产物**。`result/<game>/index.html` 是 `pnpm run build:<game>` 出的单文件 HTML，源码与产物同步入库；下游无需 node 工具链就能直接打开。**不要**手改 `result/` 下任何文件 —— 改完会被下一次 build 覆盖，意图写在源码里。
 
 ## 操作上的坑
 
-- `result/`、`node_modules/`、`*.tsbuildinfo`、`.superpowers/` 都已 gitignore —— 不要 commit 它们。
+- `node_modules/`、`*.tsbuildinfo`、`.superpowers/` 都已 gitignore —— 不要 commit 它们。
 - git 仓库在初始化时 **没有配 remote**、也没有配 author；commit 能跑是因为 `git config --global user.name/email` 已设置，但 push 需要手动配 remote。
 - 在 Windows + PowerShell 下，把中文路径传给 `Rename-Item` / cmdlet 经常报"拒绝访问"（文件句柄被 IDE / 语言服务器持有）。绕路：把内容复制到新路径再删除旧路径 —— 不要反复重试 `Rename-Item`。
 - CRLF 行尾被接受（Vite 会打 warning，但不阻塞）。不要为"修复"行尾引入工具。
