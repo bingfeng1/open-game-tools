@@ -1,0 +1,11 @@
+{
+    "name": "@open-game-tools/buckshot-roulette",
+    "private": true,
+    "version": "1.0.0",
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "build": "vue-tsc -b && vite build",
+        "preview": "vite preview"
+    }
+}

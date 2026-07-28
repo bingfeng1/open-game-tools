@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build outputs & caches
+result/
+dist/
+*.tsbuildinfo
+
+# Editor / IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Local / temp
+*.local
+*.tmp
+
+# Superpowers workflow scratch (skill-managed, safe to delete)
+.superpowers/
