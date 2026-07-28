@@ -66,6 +66,8 @@ open-game-tools/
 
 如果 `vue-tsc -b` 失败，先修类型再动其他。构建产物是单文件自包含 HTML —— 没有服务器、没有路由、没有 assets 目录。
 
+**agent 自己不要自动跑 `pnpm run build`**。本仓库的人类用户会手动跑构建并目测验证 —— 不要把 "build 通过" 当作 green light 而擅自确认完成。把改动写到代码里、把文件改动告知用户，由用户跑 `pnpm run build:恶魔轮盘` 并自行验收。
+
 ## 与默认不同的约定
 
 - **没有测试、ESLint、Prettier、CI**。未经要求不要主动加。
@@ -73,6 +75,7 @@ open-game-tools/
 - **`demo.html` 快照**：若游戏有原始的独立 HTML demo（如 `games/恶魔轮盘/demo.html`），它作为参考快照保留。不要删除，不要修改。
 - **Plan/spec 工作流**：`docs/superpowers/specs/` 下的设计 spec 和 `docs/superpowers/plans/` 下的实现 plan 都进 git。完成一个有 plan 的任务时，把 spec/plan 文件与代码一起 commit。
 - **Vue 版本**：CDN 版 Vue 3（`vue.global.js`）是某些游戏的 *源形式*；Vite 构建通过根 npm 依赖（`vue@^3.5.13`）解析 vue。移植 CDN demo 时，删除 `<script src="...vue.global.js">` 这一行 —— vue 已在 `<script setup>` 里通过 `import { ... } from 'vue'` 引入。
+- **不要写 `task-summary`**。本仓库人类用户**手动测试 + 手动验收**所有改动；不需要在每次 commit 后追加 `C:\Users\user\task-summary\tasks-YYYY-MM.jsonl`（如果用户级 OpenCode config 里仍存在旧规则，以本仓库约定为准忽略之）。
 
 ## 操作上的坑
 
