@@ -1,0 +1,34 @@
+# open-game-tools
+
+游戏与工具的集合体。每个项目都是一个独立的 Vite + Vue 3 + TypeScript 工程，通过 `vite-plugin-singlefile` 打包为**单个自包含的 HTML 文件**，双击即可在浏览器中使用，不需要服务器或路由。
+
+## 现有项目
+
+| 项目 | 说明 | 产物 |
+| --- | --- | --- |
+| 恶魔轮盘 | 《Buckshot Roulette》弹夹记忆辅助工具：记录实弹/空弹数量、已发射子弹和剩余弹夹标记 | [result/恶魔轮盘/index.html](result/恶魔轮盘/index.html) |
+
+## 开发
+
+在仓库根目录执行（依赖统一安装在根目录）：
+
+```bash
+pnpm install
+pnpm run dev:恶魔轮盘
+pnpm run build:恶魔轮盘
+pnpm run build:all
+```
+
+- `build` = `vue-tsc -b`（严格类型检查）+ `vite build`。
+- 构建产物写入 `result/<中文展示名>/index.html`，随源码一起提交。
+- 没有测试、Lint、CI；由人类手动构建并验收。
+- 新增项目前，先看 [AGENTS.md](AGENTS.md) 里的命名、脚本和构建约定。
+
+## 目录
+
+```text
+games/<project>/                 # 各项目的源码，每个都是独立的 workspace 包
+result/<中文展示名>/index.html    # 单文件构建产物（committed）
+docs/superpowers/                # 设计 spec 与实现 plan
+vite.config.base.ts              # 共享的 Vite 配置工厂
+```

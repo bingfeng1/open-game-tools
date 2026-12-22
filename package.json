@@ -2,7 +2,7 @@
     "name": "open-game-tools",
     "private": true,
     "version": "1.0.0",
-    "description": "游戏相关辅助工具",
+    "description": "游戏与工具的集合体",
     "scripts": {
         "dev:恶魔轮盘": "pnpm --filter @open-game-tools/buckshot-roulette dev",
         "build:恶魔轮盘": "pnpm --filter @open-game-tools/buckshot-roulette build",

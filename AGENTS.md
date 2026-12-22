@@ -4,11 +4,13 @@ OpenCode（以及其他 agent）在 `open-game-tools` 仓库工作时所需的�
 
 ## 这个仓库是什么
 
-pnpm-workspaces monorepo，里面是若干独立浏览器小游戏。每个游戏都是独立的 Vite + Vue 3 + TypeScript 工程，编译产物是 **一个内联的单文件 HTML**，输出到 `result/<game>/index.html`，各自独立分发。
+pnpm-workspaces monorepo，是浏览器小游戏与工具的集合体。每个项目都是独立的 Vite + Vue 3 + TypeScript 工程，编译产物是 **一个内联的单文件 HTML**，输出到 `result/<name>/index.html`，各自独立分发。
+
+项目可以是游戏，也可以是工具；两者共用同一套工程结构、构建方式与验收约定。
 
 ## 命名陷阱（先看这条）
 
-同一个游戏存在 **三个互相耦合的标识符**，必须保持一致：
+同一个项目存在 **三个互相耦合的标识符**，必须保持一致：
 
 | 槽位 | 在哪 | 是什么 | 示例 |
 |---|---|---|---|
@@ -20,7 +22,7 @@ pnpm-workspaces monorepo，里面是若干独立浏览器小游戏。每个游�
 - **package name** 是 `pnpm --filter @open-game-tools/<name>` 以及根 `dev:<dir>` / `build:<dir>` 脚本使用的键。改 package name **会破坏根脚本**（除非同步更新它们）。
 - **输出 basename** 是 Vite 写入 `result/` 时使用的字符串。它是 `games/<dir>/vite.config.ts` 里写死的字面量。
 
-新增游戏时：
+新增项目时：
 1. 建 `games/<chinese-name>/`，其中 `package.json` 的 `name` 是 `@open-game-tools/<english-name>`。
 2. 在根 `package.json` 添加 `build:<chinese-name>`（按需也加 `dev:<chinese-name>`），内容是 `pnpm --filter @open-game-tools/<english-name> build`。
 3. 添加 `games/<chinese-name>/vite.config.ts`，调用 `createGameConfig('<chinese-name>')`。
@@ -34,8 +36,8 @@ open-game-tools/
 ├─ pnpm-workspace.yaml          # packages: ["games/*"]
 ├─ package.json                 # 根脚本: dev:<dir>, build:<dir>, build:all
 ├─ vite.config.base.ts          # 共享 Vite 工厂: createGameConfig(name)
-├─ games/<game>/
-│   ├─ package.json             # name: @open-game-tools/<game>
+├─ games/<project>/
+│   ├─ package.json             # name: @open-game-tools/<project>
 │   ├─ vite.config.ts           # export default createGameConfig('<displayName>')
 │   ├─ tsconfig.json            # strict + noUnused*（见 类型 / 构建 一节）
 │   ├─ index.html               # Vite 入口，title 是中文展示名
@@ -51,15 +53,15 @@ open-game-tools/
 
 在 **仓库根目录** 运行。没有 test / lint 脚本 —— `build` 就是验证手段。
 
-- **验证单个游戏**（执行 `vue-tsc -b && vite build`）：`pnpm run build:恶魔轮盘`
-- **验证全部游戏**：`pnpm run build:all`
-- **单个游戏的 dev server**：`pnpm run dev:恶魔轮盘`
+- **验证单个项目**（执行 `vue-tsc -b && vite build`）：`pnpm run build:恶魔轮盘`
+- **验证全部项目**：`pnpm run build:all`
+- **单个项目的 dev server**：`pnpm run dev:恶魔轮盘`
 
 根脚本是真相之源。除非正在接入新的根脚本，**不要**直接调用 `pnpm --filter ...` —— package name 和脚本后缀在不同脚本里，agent 容易搞混。
 
 ## 类型 / 构建管线
 
-每个游戏的 `build` 按顺序执行 **两个阶段**：
+每个项目的 `build` 按顺序执行 **两个阶段**：
 
 1. `vue-tsc -b` —— 严格的类型检查。`tsconfig.json` 启用了 `strict`、`noUnusedLocals`、`noUnusedParameters`、`noUncheckedSideEffectImports`。这里产生的类型错误是首要反馈渠道，没有独立的测试框架。
 2. `vite build` —— 产出 `../../result/<displayName>/index.html`（通过 `vite-plugin-singlefile` 打包成的单文件 HTML）。
@@ -71,12 +73,12 @@ open-game-tools/
 ## 与默认不同的约定
 
 - **没有测试、ESLint、Prettier、CI**。未经要求不要主动加。
-- **子包的依赖**：每个游戏的 `package.json` 只声明 scripts。所有依赖（vue、vite、typescript、vite-plugin-singlefile）都在 **根** `devDependencies` 中，通过 `.npmrc` 的 `shamefully-hoist=true` 提升。**不要**给单个游戏安装依赖。
-- **`demo.html` 快照**：若游戏有原始的独立 HTML demo（如 `games/恶魔轮盘/demo.html`），它作为参考快照保留。不要删除，不要修改。
+- **子包的依赖**：每个项目的 `package.json` 只声明 scripts。所有依赖（vue、vite、typescript、vite-plugin-singlefile）都在 **根** `devDependencies` 中，通过 `.npmrc` 的 `shamefully-hoist=true` 提升。**不要**给单个项目安装依赖。
+- **`demo.html` 快照**：若项目有原始的独立 HTML demo（如 `games/恶魔轮盘/demo.html`），它作为参考快照保留。不要删除，不要修改。
 - **Plan/spec 工作流**：`docs/superpowers/specs/` 下的设计 spec 和 `docs/superpowers/plans/` 下的实现 plan 都进 git。完成一个有 plan 的任务时，把 spec/plan 文件与代码一起 commit。
-- **Vue 版本**：CDN 版 Vue 3（`vue.global.js`）是某些游戏的 *源形式*；Vite 构建通过根 npm 依赖（`vue@^3.5.13`）解析 vue。移植 CDN demo 时，删除 `<script src="...vue.global.js">` 这一行 —— vue 已在 `<script setup>` 里通过 `import { ... } from 'vue'` 引入。
+- **Vue 版本**：CDN 版 Vue 3（`vue.global.js`）是某些项目的 *源形式*；Vite 构建通过根 npm 依赖（`vue@^3.5.13`）解析 vue。移植 CDN demo 时，删除 `<script src="...vue.global.js">` 这一行 —— vue 已在 `<script setup>` 里通过 `import { ... } from 'vue'` 引入。
 - **不要写 `task-summary`**。本仓库人类用户**手动测试 + 手动验收**所有改动；不需要在每次 commit 后追加 `C:\Users\user\task-summary\tasks-YYYY-MM.jsonl`（如果用户级 OpenCode config 里仍存在旧规则，以本仓库约定为准忽略之）。
-- **`result/` 是 commit 进 git 的产物**。`result/<game>/index.html` 是 `pnpm run build:<game>` 出的单文件 HTML，源码与产物同步入库；下游无需 node 工具链就能直接打开。**不要**手改 `result/` 下任何文件 —— 改完会被下一次 build 覆盖，意图写在源码里。
+- **`result/` 是 commit 进 git 的产物**。`result/<name>/index.html` 是 `pnpm run build:<name>` 出的单文件 HTML，源码与产物同步入库；下游无需 node 工具链就能直接打开。**不要**手改 `result/` 下任何文件 —— 改完会被下一次 build 覆盖，意图写在源码里。
 
 ## 操作上的坑
 
@@ -88,6 +90,6 @@ open-game-tools/
 ## 出错时先看哪里
 
 1. 根 `package.json` + `pnpm-workspace.yaml` —— 脚本与 workspace 的真相。
-2. `vite.config.base.ts` —— 共享构建行为；检查某游戏的 `vite.config.ts` 是否覆盖（目前都没有覆盖）。
+2. `vite.config.base.ts` —— 共享构建行为；检查某项目的 `vite.config.ts` 是否覆盖（目前都没有覆盖）。
 3. `games/<dir>/tsconfig.json` —— 类型错误的唯一 TS 配置。
 4. `docs/superpowers/specs/` —— 大多数非平凡决策都记录在这里。
