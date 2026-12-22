@@ -17,12 +17,18 @@ export interface CubicCurve {
     p3: Point
 }
 
+export type Difficulty = 'easy' | 'hard'
+export type EdgeSide = 'top' | 'right' | 'bottom' | 'left'
+export type EdgePolarity = 'flat' | 'tab' | 'blank'
+
 export interface PieceGeometry {
     id: number
     row: number
     col: number
     pathData: string
     bbox: Rect
+    /** 每条边的轮廓类型：tab 向外凸出，blank 向内凹入，flat 是画框外沿。 */
+    edges: Record<EdgeSide, EdgePolarity>
 }
 
 export interface BoardGeometry {
@@ -37,16 +43,47 @@ export interface BoardGeometry {
 
 export interface PuzzleGroup {
     id: number
-    pieceIds: number[]
-    /** 相对正确拼图位置的统一偏移量，单位是工作图像素。 */
+    /**
+     * 每块拼图的世界平移量。简单模式下同组成员相同；
+     * 困难模式允许错误咬合，成员可以有各自的位置。
+     */
+    pieces: PlacedPiece[]
+}
+
+export interface PlacedPiece {
+    id: number
+    x: number
+    y: number
+}
+
+export interface SnapCandidate {
+    anchorGroupId: number
+    correctionX: number
+    correctionY: number
+}
+
+export interface DropOutcome {
+    snapped: boolean
+    survivorId: number
+    absorbedIds: number[]
+    correctionX: number
+    correctionY: number
+}
+
+export interface DetachOutcome {
+    pieceId: number
+    sourceGroupId: number
+    newGroupId: number
+}
+
+export interface SavedPiecePlacement {
+    id: number
     x: number
     y: number
 }
 
 export interface SavedGroup {
-    pieceIds: number[]
-    dx: number
-    dy: number
+    pieces: SavedPiecePlacement[]
 }
 
 export interface EngineSnapshot {

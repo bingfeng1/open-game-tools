@@ -1,4 +1,4 @@
-import type { BoardGeometry, CubicCurve, PieceGeometry, Point, Rect } from './types'
+import type { BoardGeometry, CubicCurve, Difficulty, EdgePolarity, EdgeSide, PieceGeometry, Point, Rect } from './types'
 import { createRng } from './random'
 
 export interface BoardOptions {
@@ -7,6 +7,13 @@ export interface BoardOptions {
     rows: number
     width: number
     height: number
+    difficulty?: Difficulty
+}
+
+interface Seam {
+    curves: CubicCurve[]
+    /** 曲线朝规范方向左侧法线凸出的符号：+1 或 -1。 */
+    bulge: 1 | -1
 }
 
 /**
@@ -34,6 +41,7 @@ const EDGE_TEMPLATE: ReadonlyArray<readonly [number, number]> = [
  */
 export function createBoardGeometry(options: BoardOptions): BoardGeometry {
     const { seed, cols, rows, width, height } = options
+    const uniform = (options.difficulty ?? 'easy') === 'hard'
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1) {
         throw new Error('拼图行列无效')
     }
@@ -46,9 +54,9 @@ export function createBoardGeometry(options: BoardOptions): BoardGeometry {
     const rng = createRng(seed)
 
     // hSeams[r][c] 是第 r 条内部横向接缝（位于 r 行上方），从左到右。
-    const hSeams: CubicCurve[][][] = []
+    const hSeams: Seam[][] = []
     for (let row = 1; row < rows; row += 1) {
-        const line: CubicCurve[][] = []
+        const line: Seam[] = []
         for (let col = 0; col < cols; col += 1) {
             line.push(
                 buildInteriorEdge(
@@ -56,6 +64,7 @@ export function createBoardGeometry(options: BoardOptions): BoardGeometry {
                     { x: (col + 1) * cellW, y: row * cellH },
                     Math.min(cellW, cellH),
                     rng,
+                    uniform,
                 ),
             )
         }
@@ -63,9 +72,9 @@ export function createBoardGeometry(options: BoardOptions): BoardGeometry {
     }
 
     // vSeams[r][c] 是第 c 条内部纵向接缝（位于 c 列左侧），从上到下。
-    const vSeams: CubicCurve[][][] = []
+    const vSeams: Seam[][] = []
     for (let row = 0; row < rows; row += 1) {
-        const line: CubicCurve[][] = []
+        const line: Seam[] = []
         for (let col = 1; col < cols; col += 1) {
             line.push(
                 buildInteriorEdge(
@@ -73,6 +82,7 @@ export function createBoardGeometry(options: BoardOptions): BoardGeometry {
                     { x: col * cellW, y: (row + 1) * cellH },
                     Math.min(cellW, cellH),
                     rng,
+                    uniform,
                 ),
             )
         }
@@ -89,7 +99,13 @@ export function createBoardGeometry(options: BoardOptions): BoardGeometry {
     return { cols, rows, width, height, cellW, cellH, pieces }
 }
 
-function buildInteriorEdge(start: Point, end: Point, shortCell: number, rng: () => number): CubicCurve[] {
+function buildInteriorEdge(
+    start: Point,
+    end: Point,
+    shortCell: number,
+    rng: () => number,
+    uniform: boolean,
+): Seam {
     const dx = end.x - start.x
     const dy = end.y - start.y
     const length = Math.hypot(dx, dy)
@@ -100,9 +116,9 @@ function buildInteriorEdge(start: Point, end: Point, shortCell: number, rng: () 
     const ny = -ux
 
     const sign = rng() < 0.5 ? -1 : 1
-    const widthScale = 0.86 + rng() * 0.24
-    const shift = (rng() - 0.5) * 0.032
-    const depth = (0.205 + rng() * 0.06) * shortCell
+    const widthScale = uniform ? 1 : 0.86 + rng() * 0.24
+    const shift = uniform ? 0 : (rng() - 0.5) * 0.032
+    const depth = (uniform ? 0.235 : 0.205 + rng() * 0.06) * shortCell
 
     const points = EDGE_TEMPLATE.map(([t, out]) => {
         let along = t
@@ -117,7 +133,7 @@ function buildInteriorEdge(start: Point, end: Point, shortCell: number, rng: () 
         }
     })
 
-    return smoothThrough(points)
+    return { curves: smoothThrough(points), bulge: sign }
 }
 
 /** 均匀 Catmull-Rom 样条穿过模板锚点，转换成首尾相接的三次贝塞尔段。 */
@@ -174,8 +190,8 @@ function buildPiece(
     cellH: number,
     cols: number,
     rows: number,
-    hSeams: CubicCurve[][][],
-    vSeams: CubicCurve[][][],
+    hSeams: Seam[][],
+    vSeams: Seam[][],
 ): PieceGeometry {
     const left = col * cellW
     const top = row * cellH
@@ -186,16 +202,20 @@ function buildPiece(
     const bottomRight: Point = { x: right, y: bottom }
     const bottomLeft: Point = { x: left, y: bottom }
 
-    const edges: CubicCurve[][] = []
+    const topSeam = row === 0 ? null : hSeams[row - 1][col]
+    const rightSeam = col === cols - 1 ? null : vSeams[row][col]
+    const bottomSeam = row === rows - 1 ? null : hSeams[row][col]
+    const leftSeam = col === 0 ? null : vSeams[row][col - 1]
+    const outlineEdges: CubicCurve[][] = []
     // 顺时针：上 → 右 → 下 → 左。
-    edges.push(row === 0 ? straightCurve(topLeft, topRight) : hSeams[row - 1][col])
-    edges.push(col === cols - 1 ? straightCurve(topRight, bottomRight) : vSeams[row][col])
-    edges.push(row === rows - 1 ? straightCurve(bottomRight, bottomLeft) : reverseCurves(hSeams[row][col]))
-    edges.push(col === 0 ? straightCurve(bottomLeft, topLeft) : reverseCurves(vSeams[row][col - 1]))
+    outlineEdges.push(topSeam ? topSeam.curves : straightCurve(topLeft, topRight))
+    outlineEdges.push(rightSeam ? rightSeam.curves : straightCurve(topRight, bottomRight))
+    outlineEdges.push(bottomSeam ? reverseCurves(bottomSeam.curves) : straightCurve(bottomRight, bottomLeft))
+    outlineEdges.push(leftSeam ? reverseCurves(leftSeam.curves) : straightCurve(bottomLeft, topLeft))
 
     let pathData = `M ${formatNumber(topLeft.x)} ${formatNumber(topLeft.y)}`
     let bbox: Rect = { x: left, y: top, width: 0, height: 0 }
-    for (const edge of edges) {
+    for (const edge of outlineEdges) {
         for (const curve of edge) {
             pathData += ` C ${formatNumber(curve.c1.x)} ${formatNumber(curve.c1.y)} ${formatNumber(curve.c2.x)} ${formatNumber(curve.c2.y)} ${formatNumber(curve.p3.x)} ${formatNumber(curve.p3.y)}`
             bbox = includeCurveInSamples(bbox, curve)
@@ -209,7 +229,20 @@ function buildPiece(
         col,
         pathData,
         bbox,
+        edges: {
+            top: topSeam ? polarityFor('top', topSeam.bulge) : 'flat',
+            right: rightSeam ? polarityFor('right', rightSeam.bulge) : 'flat',
+            bottom: bottomSeam ? polarityFor('bottom', bottomSeam.bulge) : 'flat',
+            left: leftSeam ? polarityFor('left', leftSeam.bulge) : 'flat',
+        },
     }
+}
+
+function polarityFor(side: EdgeSide, bulge: number): EdgePolarity {
+    if (side === 'top' || side === 'right') {
+        return bulge > 0 ? 'tab' : 'blank'
+    }
+    return bulge > 0 ? 'blank' : 'tab'
 }
 
 function formatNumber(value: number): string {

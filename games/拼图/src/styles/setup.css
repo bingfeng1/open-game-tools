@@ -426,3 +426,88 @@ input[type='range'].target-range {
     font-size: 10.5px;
     text-align: center;
 }
+
+.difficulty-control {
+    margin-top: 18px;
+    padding: 8px 6px 6px;
+    border: 1px solid rgba(115, 80, 43, 0.16);
+    border-radius: 18px;
+    background: rgba(255, 251, 243, 0.4);
+}
+
+.difficulty-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 13px 8px;
+    color: var(--muted);
+}
+
+.difficulty-heading > span {
+    font-size: 12px;
+    letter-spacing: 0.06em;
+}
+
+.difficulty-heading small {
+    font-size: 10.5px;
+    line-height: 1.4;
+    text-align: right;
+}
+
+.difficulty-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+}
+
+.difficulty-option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: var(--ink);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.difficulty-option strong {
+    font-family: var(--serif);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+}
+
+.difficulty-option small {
+    overflow: hidden;
+    max-width: 100%;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.45;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.difficulty-option:hover {
+    background: rgba(255, 251, 243, 0.75);
+}
+
+.difficulty-option.is-active {
+    color: #f6f0e5;
+    background: #344034;
+    box-shadow: 0 7px 15px rgba(39, 51, 38, 0.15);
+}
+
+.difficulty-option.is-active small {
+    color: rgba(246, 240, 229, 0.68);
+}
+
+.difficulty-control + .count-control {
+    margin-top: 14px;
+}

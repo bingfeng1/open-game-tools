@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { chooseGrid, MAX_PIECES, MIN_PIECES, recommendTarget } from '../jigsaw/grid'
 import type { LoadedImage } from '../jigsaw/image'
+import type { Difficulty } from '../jigsaw/types'
 
 const props = defineProps<{
     image: LoadedImage
@@ -9,6 +10,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ back: []; start: [] }>()
 const targetCount = defineModel<number>('targetCount', { required: true })
+const difficulty = defineModel<Difficulty>('difficulty', { required: true })
 
 const grid = computed(() => chooseGrid(targetCount.value, props.image.width, props.image.height))
 const recommendedCount = computed(() =>
@@ -85,6 +87,37 @@ function restoreRecommendedCount(): void {
                         <p class="eyebrow"><span></span>MAKE IT YOURS</p>
                         <h1>{{ image.title }}</h1>
                         <p class="panel-lead">决定要拼多少片。片数越多，每一块越小，风景也藏得越深。</p>
+
+                        <div class="difficulty-control">
+                            <div class="difficulty-heading">
+                                <span>难度</span>
+                                <small>{{ difficulty === 'easy' ? '慢慢拼，拼对才会连上' : '可以错拼，进度藏着不显示' }}</small>
+                            </div>
+                            <div class="difficulty-options" role="radiogroup" aria-label="难度">
+                                <button
+                                    class="difficulty-option"
+                                    :class="{ 'is-active': difficulty === 'easy' }"
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="difficulty === 'easy'"
+                                    @click="difficulty = 'easy'"
+                                >
+                                    <strong>简单</strong>
+                                    <small>只吸附正确相邻的拼块</small>
+                                </button>
+                                <button
+                                    class="difficulty-option"
+                                    :class="{ 'is-active': difficulty === 'hard' }"
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="difficulty === 'hard'"
+                                    @click="difficulty = 'hard'"
+                                >
+                                    <strong>困难</strong>
+                                    <small>凸凹相合即可吸附，隐藏进度</small>
+                                </button>
+                            </div>
+                        </div>
 
                         <div class="count-control">
                             <div class="count-heading">

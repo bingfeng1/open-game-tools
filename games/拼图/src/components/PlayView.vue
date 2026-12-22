@@ -2,11 +2,12 @@
 import { computed, ref } from 'vue'
 import { formatTime } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
-import type { EngineSnapshot, SaveState } from '../jigsaw/types'
+import type { Difficulty, EngineSnapshot, SaveState } from '../jigsaw/types'
 import OriginalOverlay from './OriginalOverlay.vue'
 
 const props = defineProps<{
     image: LoadedImage
+    difficulty: Difficulty
     info: EngineSnapshot | null
     elapsedMs: number
     saveState: SaveState
@@ -53,14 +54,14 @@ defineExpose({ getCanvasHost })
                         </button>
                         <div class="play-title">
                             <strong>{{ image.title }}</strong>
-                            <span>{{ info?.total ?? 0 }} 片拼图</span>
+                            <span>{{ info?.total ?? 0 }} 片拼图 · {{ difficulty === 'hard' ? '困难模式' : '简单模式' }}</span>
                         </div>
                         <span class="save-chip" :class="{ 'save-chip--warning': saveState === 'unavailable' }">
                             <i></i>{{ saveLabel }}
                         </span>
                     </div>
 
-                    <div class="progress-block">
+                    <div v-if="difficulty !== 'hard'" class="progress-block">
                         <div class="progress-copy">
                             <span>拼合进度</span>
                             <strong>{{ progressPercent }}%</strong>
@@ -100,7 +101,8 @@ defineExpose({ getCanvasHost })
                     <div ref="canvasHost" class="puzzle-canvas-host"></div>
                     <div class="play-tip">
                         <svg class="icon"><use href="#i-spark" /></svg>
-                        <span>拖动拼块 · 正确相邻会自动吸合 · 拖空白处平移 · 滚轮缩放</span>
+                        <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就会吸合 · 双击拆下一块 · 拖空白处平移 · 滚轮缩放</span>
+                        <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 拖空白处平移 · 滚轮缩放</span>
                     </div>
                     <div class="zoom-tools" aria-label="视图控制">
                         <button type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">

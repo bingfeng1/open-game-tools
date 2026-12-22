@@ -1,7 +1,8 @@
-import type { SavedGroup } from './types'
+import type { Difficulty, SavedGroup } from './types'
 
 export interface SavedSession {
-    version: 1
+    version: 2
+    difficulty: Difficulty
     image:
         | { kind: 'preset'; presetId: string }
         | { kind: 'custom'; blob: Blob; name: string }
@@ -59,11 +60,10 @@ export async function readSession(): Promise<SessionReadResult> {
             const value: unknown = request.result
             if (value === undefined || value === null) {
                 resolve({ session: null, invalid: false })
-            } else if (isSavedSession(value)) {
-                resolve({ session: value, invalid: false })
-            } else {
-                resolve({ session: null, invalid: true })
+                return
             }
+            const session = normalizeSession(value)
+            resolve(session ? { session, invalid: false } : { session: null, invalid: true })
         }
         request.onerror = () => reject(request.error ?? new Error('无法读取本地存档'))
     })
@@ -91,10 +91,67 @@ export async function clearSession(): Promise<void> {
     })
 }
 
-export function isSavedSession(value: unknown): value is SavedSession {
-    if (!isRecord(value) || value.version !== 1) {
-        return false
+/**
+ * v1 是单偏移量分组；读取时转成 v2 的逐片位置（全部留在原偏移）。
+ * v2 增加 difficulty，并支持困难模式的错误咬合和逐片位置。
+ */
+function normalizeSession(value: unknown): SavedSession | null {
+    if (!isRecord(value) || !hasCommonFields(value) || !Array.isArray(value.groups) || value.groups.length === 0) {
+        return null
     }
+    if (value.version === 2) {
+        if (value.difficulty !== 'easy' && value.difficulty !== 'hard') {
+            return null
+        }
+        if (!value.groups.every(isSavedGroupV2)) {
+            return null
+        }
+        return value as unknown as SavedSession
+    }
+    if (value.version === 1) {
+        const groups = upgradeLegacyGroups(value.groups)
+        if (!groups) {
+            return null
+        }
+        return {
+            version: 2,
+            difficulty: 'easy',
+            image: value.image as SavedSession['image'],
+            targetCount: value.targetCount as number,
+            cols: value.cols as number,
+            rows: value.rows as number,
+            seed: value.seed as number,
+            groups,
+            timer: value.timer as SavedSession['timer'],
+            moves: value.moves as number,
+            hints: value.hints as number,
+            updatedAt: value.updatedAt as number,
+        }
+    }
+    return null
+}
+
+function upgradeLegacyGroups(rawGroups: unknown[]): SavedGroup[] | null {
+    const groups: SavedGroup[] = []
+    for (const raw of rawGroups) {
+        if (
+            !isRecord(raw) ||
+            !Array.isArray(raw.pieceIds) ||
+            raw.pieceIds.length === 0 ||
+            !raw.pieceIds.every(isNonNegativeInteger) ||
+            !isFiniteNumber(raw.dx) ||
+            !isFiniteNumber(raw.dy)
+        ) {
+            return null
+        }
+        groups.push({
+            pieces: raw.pieceIds.map((id) => ({ id, x: raw.dx as number, y: raw.dy as number })),
+        })
+    }
+    return groups
+}
+
+function hasCommonFields(value: Record<string, unknown>): boolean {
     if (!isNonNegativeInteger(value.targetCount) || !isNonNegativeInteger(value.cols) || !isNonNegativeInteger(value.rows)) {
         return false
     }
@@ -107,13 +164,7 @@ export function isSavedSession(value: unknown): value is SavedSession {
     if (value.timer.elapsedMs < 0 || !isFiniteNumber(value.updatedAt)) {
         return false
     }
-    if (!isSavedImage(value.image)) {
-        return false
-    }
-    if (!Array.isArray(value.groups) || value.groups.length === 0) {
-        return false
-    }
-    return value.groups.every(isSavedGroup)
+    return isSavedImage(value.image)
 }
 
 function isSavedImage(value: unknown): value is SavedSession['image'] {
@@ -129,14 +180,14 @@ function isSavedImage(value: unknown): value is SavedSession['image'] {
     return false
 }
 
-function isSavedGroup(value: unknown): value is SavedGroup {
-    if (!isRecord(value) || !Array.isArray(value.pieceIds) || value.pieceIds.length === 0) {
+function isSavedGroupV2(value: unknown): value is SavedGroup {
+    if (!isRecord(value) || !Array.isArray(value.pieces) || value.pieces.length === 0) {
         return false
     }
-    if (!isFiniteNumber(value.dx) || !isFiniteNumber(value.dy)) {
-        return false
-    }
-    return value.pieceIds.every(isNonNegativeInteger)
+    return value.pieces.every(
+        (piece) =>
+            isRecord(piece) && isNonNegativeInteger(piece.id) && isFiniteNumber(piece.x) && isFiniteNumber(piece.y),
+    )
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -16,6 +16,7 @@ const {
     screen,
     setupImage,
     targetCount,
+    difficulty,
     savedSummary,
     loadingImage,
     loadingLabel,
@@ -62,6 +63,7 @@ const {
         <SetupView
             v-else-if="screen === 'setup' && setupImage"
             v-model:target-count="targetCount"
+            v-model:difficulty="difficulty"
             :image="setupImage"
             :has-saved="!!savedSummary"
             @back="leaveSetupToHome"
@@ -71,6 +73,7 @@ const {
             v-else-if="screen === 'play' && setupImage"
             ref="playViewRef"
             :image="setupImage"
+            :difficulty="difficulty"
             :info="gameInfo"
             :elapsed-ms="elapsedMs"
             :save-state="saveState"

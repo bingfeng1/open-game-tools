@@ -1,11 +1,11 @@
 import Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { PuzzleCamera } from './camera'
-import type { SnapOutcome, JigsawEngine } from './engine'
+import type { JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
-import type { PuzzleGroup } from './types'
+import type { DropOutcome, PlacedPiece, PuzzleGroup } from './types'
 
-export type SceneAction = 'drag-start' | 'drop' | 'snap'
+export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach'
 
 export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
@@ -26,6 +26,7 @@ export class PuzzleScene {
     private readonly callbacks: SceneCallbacks
     private readonly camera: PuzzleCamera
     private readonly groupViews = new Map<number, Konva.Group>()
+    private readonly pieceNodes = new Map<number, Konva.Path>()
     private readonly resizeObserver: ResizeObserver
     private readonly activeTweens: Konva.Tween[] = []
     private resizeAnimation = 0
@@ -152,18 +153,19 @@ export class PuzzleScene {
         this.resizeObserver.disconnect()
         this.stage.destroy()
         this.groupViews.clear()
+        this.pieceNodes.clear()
     }
 
     private createGroupView(group: PuzzleGroup): void {
         const node = new Konva.Group({
             id: `puzzle-group-${group.id}`,
-            x: group.x,
-            y: group.y,
+            x: 0,
+            y: 0,
             draggable: true,
             dragDistance: 2,
         })
-        for (const pieceId of group.pieceIds) {
-            node.add(this.createPieceShape(pieceId))
+        for (const placed of group.pieces) {
+            node.add(this.createPieceShape(placed))
         }
 
         node.on('mousedown', (event: KonvaEventObject<MouseEvent>) => {
@@ -181,18 +183,24 @@ export class PuzzleScene {
         node.on('dragend', () => {
             this.handleGroupDrop(group.id, node)
         })
+        node.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
+            event.cancelBubble = true
+            this.handleGroupDoubleClick(event)
+        })
 
         this.layer.add(node)
         this.groupViews.set(group.id, node)
         this.refreshGroupStyle(group.id)
     }
 
-    private createPieceShape(pieceId: number): Konva.Path {
-        const piece = this.engine.board.pieces[pieceId]
+    private createPieceShape(placed: PlacedPiece): Konva.Path {
+        const piece = this.engine.board.pieces[placed.id]
         if (!piece) {
             throw new Error('拼块编号越界')
         }
-        return new Konva.Path({
+        const shape = new Konva.Path({
+            x: placed.x,
+            y: placed.y,
             data: piece.pathData,
             fillPatternImage: this.image as unknown as HTMLImageElement,
             fillPatternRepeat: 'no-repeat',
@@ -208,6 +216,9 @@ export class PuzzleScene {
             perfectDrawEnabled: false,
             listening: true,
         })
+        shape.setAttr('pieceId', placed.id)
+        this.pieceNodes.set(placed.id, shape)
+        return shape
     }
 
     private selectAndRaiseGroup(groupId: number): void {
@@ -263,20 +274,21 @@ export class PuzzleScene {
         if (this.destroyed || this.busy) {
             return
         }
-        const x = node.x()
-        const y = node.y()
-        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        const dragX = node.x()
+        const dragY = node.y()
+        if (!Number.isFinite(dragX) || !Number.isFinite(dragY)) {
             return
         }
-        this.engine.setGroupPosition(groupId, x, y)
         this.engine.registerMove()
         const tolerance = this.snapToleranceWorld()
-        const outcome = this.engine.trySnap(groupId, tolerance)
-        if (!outcome.snapped) {
+        const candidate = this.engine.planSnap(groupId, dragX, dragY, tolerance)
+        if (!candidate) {
+            this.engine.applyDrop(groupId, dragX, dragY, null)
+            this.settleWithoutSnap(groupId, node)
             this.callbacks.onAction('drop')
             return
         }
-        this.animateSnap(outcome)
+        this.animateSnapDrop(groupId, node, dragX, dragY, candidate)
     }
 
     private snapToleranceWorld(): number {
@@ -286,54 +298,52 @@ export class PuzzleScene {
         return Math.min(screenPx / this.stage.scaleX(), shortCell * 0.25)
     }
 
-    private animateSnap(outcome: SnapOutcome): void {
-        const views: Konva.Group[] = []
-        const survivor = this.groupViews.get(outcome.survivorId)
-        if (survivor) {
-            views.push(survivor)
-        }
-        for (const groupId of outcome.absorbedIds) {
-            const view = this.groupViews.get(groupId)
-            if (view) {
-                views.push(view)
-            }
-        }
-        if (views.length === 0) {
-            this.callbacks.onAction('snap')
-            return
-        }
-
+    private animateSnapDrop(
+        groupId: number,
+        node: Konva.Group,
+        dragX: number,
+        dragY: number,
+        candidate: { anchorGroupId: number; correctionX: number; correctionY: number },
+    ): void {
         this.busy = true
         this.activeTweens.length = 0
-        for (const view of views) {
-            view.draggable(false)
-        }
-        let remaining = views.length
-        const onFinish = (): void => {
-            remaining -= 1
-            if (remaining > 0 || this.destroyed) {
-                return
-            }
-            this.activeTweens.length = 0
-            this.consolidateGroups(outcome)
-            this.busy = false
-            this.callbacks.onAction('snap')
-        }
-        for (const view of views) {
-            const tween = new Konva.Tween({
-                node: view,
-                duration: 0.14,
-                easing: Konva.Easings.EaseOut,
-                x: outcome.targetX,
-                y: outcome.targetY,
-                onFinish,
-            })
-            this.activeTweens.push(tween)
-            tween.play()
-        }
+        node.draggable(false)
+        const tween = new Konva.Tween({
+            node,
+            duration: 0.14,
+            easing: Konva.Easings.EaseOut,
+            x: dragX + candidate.correctionX,
+            y: dragY + candidate.correctionY,
+            onFinish: () => {
+                if (this.destroyed) {
+                    return
+                }
+                this.activeTweens.length = 0
+                const outcome = this.engine.applyDrop(
+                    groupId,
+                    dragX + candidate.correctionX,
+                    dragY + candidate.correctionY,
+                    candidate,
+                )
+                this.settleAfterDrop(outcome)
+                this.busy = false
+                this.callbacks.onAction('snap')
+            },
+        })
+        this.activeTweens.push(tween)
+        tween.play()
     }
 
-    private consolidateGroups(outcome: SnapOutcome): void {
+    private settleWithoutSnap(groupId: number, node: Konva.Group): void {
+        node.position({ x: 0, y: 0 })
+        const group = this.engine.getGroup(groupId)
+        if (group) {
+            this.applyPlacementsToShapes(group)
+        }
+        this.layer.batchDraw()
+    }
+
+    private settleAfterDrop(outcome: DropOutcome): void {
         const survivorView = this.groupViews.get(outcome.survivorId)
         if (!survivorView) {
             return
@@ -343,18 +353,60 @@ export class PuzzleScene {
             if (!absorbedView) {
                 continue
             }
-            const children = absorbedView.getChildren().slice()
-            for (const child of children) {
+            for (const child of absorbedView.getChildren().slice()) {
                 child.moveTo(survivorView)
             }
             this.hintGroupIds.delete(absorbedId)
             this.groupViews.delete(absorbedId)
             absorbedView.destroy()
         }
-        survivorView.setAttrs({ x: outcome.targetX, y: outcome.targetY, draggable: true })
+        const merged = this.engine.getGroup(outcome.survivorId)
+        if (merged) {
+            this.applyPlacementsToShapes(merged)
+        }
+        survivorView.setAttrs({ x: 0, y: 0, draggable: true })
         survivorView.moveToTop()
         this.refreshGroupStyle(outcome.survivorId)
         this.layer.batchDraw()
+    }
+
+    private applyPlacementsToShapes(group: PuzzleGroup): void {
+        for (const placed of group.pieces) {
+            const shape = this.pieceNodes.get(placed.id)
+            if (shape) {
+                shape.x(placed.x)
+                shape.y(placed.y)
+            }
+        }
+    }
+
+    private handleGroupDoubleClick(event: KonvaEventObject<MouseEvent>): void {
+        if (this.busy || this.destroyed) {
+            return
+        }
+        const pieceId = (event.target.attrs as { pieceId?: number }).pieceId
+        if (pieceId === undefined) {
+            return
+        }
+        const outcome = this.engine.detachPiece(pieceId)
+        if (!outcome) {
+            return
+        }
+        this.clearHint()
+        const oldShape = this.pieceNodes.get(pieceId)
+        if (oldShape) {
+            oldShape.remove()
+            this.pieceNodes.delete(pieceId)
+        }
+        const newGroup = this.engine.getGroup(outcome.newGroupId)
+        if (!newGroup) {
+            return
+        }
+        this.createGroupView(newGroup)
+        this.groupViews.get(outcome.newGroupId)?.moveToTop()
+        this.setSelectedGroup(outcome.newGroupId)
+        this.layer.batchDraw()
+        this.callbacks.onAction('detach')
     }
 
     private readonly handleWheel = (event: KonvaEventObject<WheelEvent>): void => {

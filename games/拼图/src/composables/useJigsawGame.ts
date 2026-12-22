@@ -8,7 +8,7 @@ import { findPreset } from '../jigsaw/presets'
 import { newSeed } from '../jigsaw/random'
 import { PuzzleScene, type SceneAction } from '../jigsaw/scene'
 import type { SavedSession } from '../jigsaw/storage'
-import type { CompletionResult, EngineSnapshot, SavedGroup } from '../jigsaw/types'
+import type { CompletionResult, Difficulty, EngineSnapshot, SavedGroup } from '../jigsaw/types'
 import { useFeedback } from './useFeedback'
 import { useGameTimer } from './useGameTimer'
 import { usePuzzleImage } from './usePuzzleImage'
@@ -23,6 +23,7 @@ interface ActiveRuntime {
     cols: number
     rows: number
     seed: number
+    difficulty: Difficulty
     scene: PuzzleScene | null
 }
 
@@ -31,6 +32,7 @@ interface LaunchOptions {
     cols: number
     rows: number
     targetCount: number
+    difficulty: Difficulty
     groups?: SavedGroup[]
     moves?: number
     hints?: number
@@ -47,6 +49,7 @@ interface GameComposableOptions {
  */
 export function useJigsawGame(options: GameComposableOptions) {
     const screen = ref<Screen>('home')
+    const difficulty = ref<Difficulty>('easy')
     const gameInfo = shallowRef<EngineSnapshot | null>(null)
     const selectedGroupId = ref<number | null>(null)
     const complete = ref(false)
@@ -116,7 +119,8 @@ export function useJigsawGame(options: GameComposableOptions) {
             return null
         }
         return {
-            version: 1,
+            version: 2,
+            difficulty: runtime.difficulty,
             image: imagePayload,
             targetCount: runtime.targetCount,
             cols: runtime.cols,
@@ -179,6 +183,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             cols: grid.cols,
             rows: grid.rows,
             targetCount: grid.target,
+            difficulty: difficulty.value,
         })
         persistNow()
     }
@@ -196,10 +201,17 @@ export function useJigsawGame(options: GameComposableOptions) {
             rows: launch.rows,
             width: image.width,
             height: image.height,
+            difficulty: launch.difficulty,
         })
         const engine = launch.groups
-            ? JigsawEngine.restore(board, launch.groups, launch.moves ?? 0, launch.hints ?? 0)
-            : JigsawEngine.create(board, launch.seed)
+            ? JigsawEngine.restore(
+                  board,
+                  launch.groups,
+                  launch.moves ?? 0,
+                  launch.hints ?? 0,
+                  launch.difficulty,
+              )
+            : JigsawEngine.create(board, launch.seed, launch.difficulty)
         const runtime: ActiveRuntime = {
             engine,
             image,
@@ -207,9 +219,11 @@ export function useJigsawGame(options: GameComposableOptions) {
             cols: launch.cols,
             rows: launch.rows,
             seed: launch.seed,
+            difficulty: launch.difficulty,
             scene: null,
         }
         active = runtime
+        difficulty.value = launch.difficulty
         adoptImage(image, launch.targetCount)
         selectedGroupId.value = null
         complete.value = false
@@ -329,6 +343,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 cols: runtime.cols,
                 rows: runtime.rows,
                 targetCount: runtime.targetCount,
+                difficulty: runtime.difficulty,
             })
             persistNow()
         }
@@ -372,6 +387,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         runtime.scene?.destroy()
         active = null
         adoptImage(runtime.image, runtime.targetCount)
+        difficulty.value = runtime.difficulty
         gameInfo.value = null
         selectedGroupId.value = null
         complete.value = false
@@ -392,6 +408,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 cols: runtime.cols,
                 rows: runtime.rows,
                 targetCount: runtime.targetCount,
+                difficulty: runtime.difficulty,
             })
             persistNow()
         } catch (error) {
@@ -442,6 +459,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 cols: record.cols,
                 rows: record.rows,
                 targetCount: record.targetCount,
+                difficulty: record.difficulty,
                 groups: record.groups,
                 moves: record.moves,
                 hints: record.hints,
@@ -492,6 +510,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         screen,
         setupImage,
         targetCount,
+        difficulty,
         loadingImage,
         loadingLabel,
         savedSummary,

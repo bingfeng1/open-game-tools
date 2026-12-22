@@ -1,6 +1,7 @@
 import { MAX_PIECES, MIN_PIECES } from './grid'
 import { findPreset } from './presets'
 import type { SavedSession } from './storage'
+import type { Difficulty } from './types'
 
 export interface SavedSummary {
     title: string
@@ -9,6 +10,7 @@ export interface SavedSummary {
     total: number
     progress: number
     elapsedMs: number
+    difficulty: Difficulty
 }
 
 export function isSessionCompatible(session: SavedSession): boolean {
@@ -27,11 +29,11 @@ export function isSessionCompatible(session: SavedSession): boolean {
     }
     const seen = new Set<number>()
     for (const group of session.groups) {
-        for (const pieceId of group.pieceIds) {
-            if (pieceId >= total || seen.has(pieceId)) {
+        for (const piece of group.pieces) {
+            if (piece.id >= total || seen.has(piece.id)) {
                 return false
             }
-            seen.add(pieceId)
+            seen.add(piece.id)
         }
     }
     return seen.size === total
@@ -64,5 +66,6 @@ export function createSavedSummary(session: SavedSession): SavedSummary | null {
         total,
         progress: total <= 1 ? 1 : (total - session.groups.length) / (total - 1),
         elapsedMs: session.timer.elapsedMs,
+        difficulty: session.difficulty,
     }
 }

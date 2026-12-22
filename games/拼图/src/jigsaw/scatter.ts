@@ -33,9 +33,13 @@ export function createScatteredGroups(board: BoardGeometry, seed: number): Puzzl
         const pieceCenterY = piece.bbox.y + piece.bbox.height / 2
         return {
             id: pieceId,
-            pieceIds: [pieceId],
-            x: slotCenterX - pieceCenterX,
-            y: slotCenterY - pieceCenterY,
+            pieces: [
+                {
+                    id: pieceId,
+                    x: slotCenterX - pieceCenterX,
+                    y: slotCenterY - pieceCenterY,
+                },
+            ],
         }
     })
 }
