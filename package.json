@@ -6,10 +6,13 @@
     "scripts": {
         "dev:恶魔轮盘": "pnpm --filter @open-game-tools/buckshot-roulette dev",
         "build:恶魔轮盘": "pnpm --filter @open-game-tools/buckshot-roulette build",
+        "dev:拼图": "pnpm --filter @open-game-tools/jigsaw dev",
+        "build:拼图": "pnpm --filter @open-game-tools/jigsaw build",
         "build:all": "pnpm -r --stream run build"
     },
     "devDependencies": {
         "@vitejs/plugin-vue": "^5.2.3",
+        "konva": "^10.14.0",
         "typescript": "~5.7.3",
         "vite": "^6.3.5",
         "vite-plugin-singlefile": "^2.2.0",

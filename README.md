@@ -7,6 +7,7 @@
 | 项目 | 说明 | 产物 |
 | --- | --- | --- |
 | 恶魔轮盘 | 《Buckshot Roulette》弹夹记忆辅助工具：记录实弹/空弹数量、已发射子弹和剩余弹夹标记 | [result/恶魔轮盘/index.html](result/恶魔轮盘/index.html) |
+| 拼图 | 上传图片或选择预设，按比例裁成带真实咬合轮廓的拼块，在自由桌面上拖拽拼合 | `result/拼图/index.html` |
 
 ## 开发
 
@@ -16,6 +17,8 @@
 pnpm install
 pnpm run dev:恶魔轮盘
 pnpm run build:恶魔轮盘
+pnpm run dev:拼图
+pnpm run build:拼图
 pnpm run build:all
 ```
 

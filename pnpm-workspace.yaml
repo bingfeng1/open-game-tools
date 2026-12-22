@@ -1,2 +1,4 @@
 packages:
   - "games/*"
+allowBuilds:
+  esbuild: true
