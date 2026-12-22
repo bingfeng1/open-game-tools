@@ -37,7 +37,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
                 <h2 id="saved-title">暂存的对局</h2>
                 <p>离开的对局都会自动留在这里。它们只保存在当前浏览器中，点一局就可以接着拼。</p>
             </div>
-            <div class="saved-modal-list">
+            <div v-if="sessions.length" class="saved-modal-list">
                 <article v-for="session in sessions" :key="session.id" class="saved-row">
                     <button class="saved-row-open" type="button" @click="emit('continue', session.id)">
                         <span class="saved-row-thumb">
@@ -59,6 +59,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
                     </button>
                     <button class="saved-row-remove" type="button" @click="emit('remove', session.id)">移除</button>
                 </article>
+            </div>
+            <div v-else class="saved-empty">
+                <svg class="icon"><use href="#i-clock" /></svg>
+                <strong>还没有暂存的对局</strong>
+                <p>拼图时点左上角的“暂存并返回首页”，这一局就会出现在这里。</p>
             </div>
         </div>
     </div>

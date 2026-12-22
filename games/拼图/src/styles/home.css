@@ -524,11 +524,11 @@
     letter-spacing: 0.02em;
 }
 
+
 .continue-row {
     display: flex;
     align-items: stretch;
-    gap: 10px;
-    width: min(100%, 700px);
+    width: min(100%, 570px);
 }
 
 .continue-row .continue-card {
@@ -538,58 +538,50 @@
     min-width: 0;
 }
 
-.saved-all-button {
+.header-actions {
     display: flex;
-    flex: 0 0 auto;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 5px;
-    min-width: 104px;
-    padding: 10px 15px;
-    border: 1px solid rgba(174, 131, 83, 0.28);
-    border-radius: 18px;
-    color: #6f604c;
-    background: rgba(255, 251, 244, 0.6);
-    box-shadow: 0 7px 22px rgba(89, 61, 31, 0.045);
-    cursor: pointer;
-    transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    gap: 18px;
 }
 
-.saved-all-button > span {
+.history-button {
     display: inline-flex;
-    align-items: baseline;
-    gap: 4px;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px 6px 12px;
+    border: 1px solid rgba(109, 78, 45, 0.22);
+    border-radius: 999px;
+    color: #665849;
+    background: rgba(255, 251, 244, 0.52);
     font-size: 11.5px;
-    white-space: nowrap;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
 }
 
-.saved-all-button strong {
+.history-button .icon {
+    width: 15px;
+    height: 15px;
+    color: var(--accent);
+}
+
+.history-button strong {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
     color: var(--accent-dark);
+    background: #ead5bd;
     font-family: var(--serif);
-    font-size: 22px;
-    font-weight: 500;
+    font-size: 12.5px;
+    font-weight: 600;
     line-height: 1;
 }
 
-.saved-all-button .icon {
-    width: 16px;
-    height: 16px;
-    color: var(--accent);
-    transition: transform 0.2s ease;
-}
-
-.saved-all-button:hover:not(:disabled) {
-    border-color: rgba(166, 90, 45, 0.55);
-    background: rgba(255, 252, 247, 0.95);
-    transform: translateY(-2px);
-}
-
-.saved-all-button:hover:not(:disabled) .icon {
-    transform: translateX(3px);
-}
-
-.saved-all-button:disabled {
-    opacity: 0.58;
-    cursor: wait;
+.history-button:hover {
+    border-color: rgba(166, 90, 45, 0.5);
+    color: var(--accent-dark);
+    background: rgba(255, 252, 247, 0.94);
 }

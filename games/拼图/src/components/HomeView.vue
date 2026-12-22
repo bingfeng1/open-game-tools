@@ -55,7 +55,14 @@ function onDrop(event: DragEvent): void {
                             <small>PUZZLE &amp; SLOW TIME</small>
                         </span>
                     </div>
-                    <span class="header-note">一块一块，把画面带回来</span>
+                    <div class="header-actions">
+                        <span class="header-note">一块一块，把画面带回来</span>
+                        <button class="history-button" type="button" @click="showAllSaved = true">
+                            <svg class="icon"><use href="#i-clock" /></svg>
+                            <span>暂存历史</span>
+                            <strong>{{ savedSummaries.length }}</strong>
+                        </button>
+                    </div>
                 </header>
 
                 <div class="home-main">
@@ -83,16 +90,6 @@ function onDrop(event: DragEvent): void {
                                 继续拼图
                                 <svg class="icon"><use href="#i-arrow-right" /></svg>
                             </span>
-                        </button>
-                        <button
-                            v-if="savedSummaries.length > 1"
-                            class="saved-all-button"
-                            type="button"
-                            :disabled="loading"
-                            @click="showAllSaved = true"
-                        >
-                            <span><strong>{{ savedSummaries.length }}</strong> 局暂存</span>
-                            <svg class="icon"><use href="#i-arrow-right" /></svg>
                         </button>
                     </div>
 
@@ -168,7 +165,7 @@ function onDrop(event: DragEvent): void {
             </section>
 
     <SavedSessionsOverlay
-        v-if="showAllSaved && savedSummaries.length > 0"
+        v-if="showAllSaved"
         :sessions="savedSummaries"
         @close="showAllSaved = false"
         @continue="emit('continue', $event)"

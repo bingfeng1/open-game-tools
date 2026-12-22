@@ -507,3 +507,38 @@
     color: var(--accent-dark);
     background: rgba(255, 251, 243, 0.75);
 }
+
+.saved-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    margin-top: 19px;
+    padding: 31px 20px 29px;
+    border: 1px dashed rgba(112, 81, 46, 0.24);
+    border-radius: 16px;
+    color: var(--muted);
+    background: rgba(255, 252, 246, 0.45);
+    text-align: center;
+}
+
+.saved-empty .icon {
+    width: 29px;
+    height: 29px;
+    margin-bottom: 2px;
+    color: var(--accent);
+    opacity: 0.72;
+}
+
+.saved-empty strong {
+    font-family: var(--serif);
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.saved-empty p {
+    max-width: 27em;
+    font-size: 12px;
+    line-height: 1.8;
+}
