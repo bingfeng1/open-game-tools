@@ -17,7 +17,7 @@ const {
     setupImage,
     targetCount,
     difficulty,
-    savedSummary,
+    savedSummaries,
     loadingImage,
     loadingLabel,
     gameInfo,
@@ -32,6 +32,7 @@ const {
     leaveSetupToHome,
     handleStartFromSetup,
     handleContinue,
+    handleRemoveSaved,
     handleBackToSetup,
     handleReshuffle,
     handleReplay,
@@ -54,18 +55,18 @@ const {
 
         <HomeView
             v-if="screen === 'home'"
-            :saved-summary="savedSummary"
+            :saved-summaries="savedSummaries"
             :loading="loadingImage"
             @choose-file="chooseFile"
             @choose-preset="choosePreset"
             @continue="handleContinue"
+            @remove="handleRemoveSaved"
         />
         <SetupView
             v-else-if="screen === 'setup' && setupImage"
             v-model:target-count="targetCount"
             v-model:difficulty="difficulty"
             :image="setupImage"
-            :has-saved="!!savedSummary"
             @back="leaveSetupToHome"
             @start="handleStartFromSetup"
         />

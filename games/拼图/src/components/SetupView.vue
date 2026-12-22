@@ -6,7 +6,6 @@ import type { Difficulty } from '../jigsaw/types'
 
 const props = defineProps<{
     image: LoadedImage
-    hasSaved: boolean
 }>()
 const emit = defineEmits<{ back: []; start: [] }>()
 const targetCount = defineModel<number>('targetCount', { required: true })
@@ -181,7 +180,7 @@ function restoreRecommendedCount(): void {
                             <span>开始拼图</span>
                             <svg class="icon"><use href="#i-arrow-right" /></svg>
                         </button>
-                        <p v-if="hasSaved" class="overwrite-note">开始后会替换上次未完成的拼图。</p>
+                        <p class="overwrite-note">开始后会自动暂存，可在首页同时保留多局对局。</p>
                     </div>
                 </div>
             </section>

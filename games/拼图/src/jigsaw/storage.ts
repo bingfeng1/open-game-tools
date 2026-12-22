@@ -1,7 +1,9 @@
+import { newSessionId } from './session'
 import type { Difficulty, SavedGroup } from './types'
 
 export interface SavedSession {
-    version: 2
+    version: 3
+    id: string
     difficulty: Difficulty
     image:
         | { kind: 'preset'; presetId: string }
@@ -17,14 +19,14 @@ export interface SavedSession {
     updatedAt: number
 }
 
-export interface SessionReadResult {
-    session: SavedSession | null
-    invalid: boolean
+export interface SessionsReadResult {
+    sessions: SavedSession[]
+    invalid: number
 }
 
 const DB_NAME = 'open-game-tools-jigsaw'
 const STORE_NAME = 'session'
-const CURRENT_KEY = 'current'
+const LEGACY_KEY = 'current'
 const DB_VERSION = 1
 
 let databasePromise: Promise<IDBDatabase> | null = null
@@ -51,55 +53,113 @@ function openDatabase(): Promise<IDBDatabase> {
     return databasePromise
 }
 
-export async function readSession(): Promise<SessionReadResult> {
+/**
+ * 读取全部暂存。旧的单个 current 记录（v1/v2）按新的 session id 迁移为 v3，
+ * 其余有效存档原样返回，并按最近更新时间排序。
+ */
+export async function readSessions(): Promise<SessionsReadResult> {
     const db = await openDatabase()
-    return await new Promise<SessionReadResult>((resolve, reject) => {
-        const transaction = db.transaction(STORE_NAME, 'readonly')
-        const request = transaction.objectStore(STORE_NAME).get(CURRENT_KEY)
-        request.onsuccess = () => {
-            const value: unknown = request.result
-            if (value === undefined || value === null) {
-                resolve({ session: null, invalid: false })
-                return
-            }
-            const session = normalizeSession(value)
-            resolve(session ? { session, invalid: false } : { session: null, invalid: true })
+    const rows = await readAllRows(db)
+    const sessions: SavedSession[] = []
+    const repairs: Array<{ oldKey: IDBValidKey; session: SavedSession }> = []
+    let invalid = 0
+
+    for (const row of rows) {
+        const normalized = normalizeSession(row.value)
+        if (!normalized) {
+            invalid += 1
+            continue
         }
-        request.onerror = () => reject(request.error ?? new Error('无法读取本地存档'))
-    })
+        if (!normalized.id) {
+            normalized.id =
+                typeof row.key === 'string' && row.key !== LEGACY_KEY ? row.key : newSessionId()
+        }
+        if (normalized.id !== row.key) {
+            repairs.push({ oldKey: row.key, session: normalized })
+        }
+        sessions.push(normalized)
+    }
+
+    if (repairs.length > 0) {
+        await new Promise<void>((resolve, reject) => {
+            const transaction = db.transaction(STORE_NAME, 'readwrite')
+            const store = transaction.objectStore(STORE_NAME)
+            for (const repair of repairs) {
+                store.put(repair.session, repair.session.id)
+                if (repair.oldKey !== repair.session.id) {
+                    store.delete(repair.oldKey)
+                }
+            }
+            transaction.oncomplete = () => resolve()
+            transaction.onerror = () => reject(transaction.error ?? new Error('无法迁移本地存档'))
+            transaction.onabort = () => reject(transaction.error ?? new Error('本地存档迁移被中止'))
+        })
+    }
+
+    sessions.sort((a, b) => b.updatedAt - a.updatedAt)
+    return { sessions, invalid }
 }
 
 export async function writeSession(session: SavedSession): Promise<void> {
     const db = await openDatabase()
     await new Promise<void>((resolve, reject) => {
         const transaction = db.transaction(STORE_NAME, 'readwrite')
-        transaction.objectStore(STORE_NAME).put(session, CURRENT_KEY)
+        transaction.objectStore(STORE_NAME).put(session, session.id)
         transaction.oncomplete = () => resolve()
         transaction.onerror = () => reject(transaction.error ?? new Error('无法保存本地进度'))
         transaction.onabort = () => reject(transaction.error ?? new Error('本地进度保存被中止'))
     })
 }
 
-export async function clearSession(): Promise<void> {
+export async function clearSession(id: string): Promise<void> {
     const db = await openDatabase()
     await new Promise<void>((resolve, reject) => {
         const transaction = db.transaction(STORE_NAME, 'readwrite')
-        transaction.objectStore(STORE_NAME).delete(CURRENT_KEY)
+        transaction.objectStore(STORE_NAME).delete(id)
         transaction.oncomplete = () => resolve()
         transaction.onerror = () => reject(transaction.error ?? new Error('无法清除本地进度'))
         transaction.onabort = () => reject(transaction.error ?? new Error('本地进度清除被中止'))
     })
 }
 
+async function readAllRows(db: IDBDatabase): Promise<Array<{ key: IDBValidKey; value: unknown }>> {
+    return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAME, 'readonly')
+        const store = transaction.objectStore(STORE_NAME)
+        const keysRequest = store.getAllKeys()
+        const valuesRequest = store.getAll()
+        let keys: IDBValidKey[] | null = null
+        let values: unknown[] | null = null
+        const finish = (): void => {
+            if (keys && values) {
+                resolve(keys.map((key, index) => ({ key, value: values?.[index] })))
+            }
+        }
+        keysRequest.onsuccess = () => {
+            keys = keysRequest.result
+            finish()
+        }
+        valuesRequest.onsuccess = () => {
+            values = valuesRequest.result
+            finish()
+        }
+        keysRequest.onerror = () => reject(keysRequest.error ?? new Error('无法读取本地存档'))
+        valuesRequest.onerror = () => reject(valuesRequest.error ?? new Error('无法读取本地存档'))
+    })
+}
+
 /**
- * v1 是单偏移量分组；读取时转成 v2 的逐片位置（全部留在原偏移）。
- * v2 增加 difficulty，并支持困难模式的错误咬合和逐片位置。
+ * v3 是带 id 的逐片位置存档；v2 是单槽 v2，v1 是单槽统一偏移量。
+ * v1/v2 会补一个空 id，由 readSessions 在迁移时补成稳定 id。
  */
 function normalizeSession(value: unknown): SavedSession | null {
     if (!isRecord(value) || !hasCommonFields(value) || !Array.isArray(value.groups) || value.groups.length === 0) {
         return null
     }
-    if (value.version === 2) {
+    if (value.version === 3) {
+        if (typeof value.id !== 'string' || value.id.length === 0) {
+            return null
+        }
         if (value.difficulty !== 'easy' && value.difficulty !== 'hard') {
             return null
         }
@@ -108,27 +168,46 @@ function normalizeSession(value: unknown): SavedSession | null {
         }
         return value as unknown as SavedSession
     }
+    if (value.version === 2) {
+        if (value.difficulty !== 'easy' && value.difficulty !== 'hard') {
+            return null
+        }
+        if (!value.groups.every(isSavedGroupV2)) {
+            return null
+        }
+        return upgradedSession(value, value.difficulty, value.groups, '')
+    }
     if (value.version === 1) {
         const groups = upgradeLegacyGroups(value.groups)
         if (!groups) {
             return null
         }
-        return {
-            version: 2,
-            difficulty: 'easy',
-            image: value.image as SavedSession['image'],
-            targetCount: value.targetCount as number,
-            cols: value.cols as number,
-            rows: value.rows as number,
-            seed: value.seed as number,
-            groups,
-            timer: value.timer as SavedSession['timer'],
-            moves: value.moves as number,
-            hints: value.hints as number,
-            updatedAt: value.updatedAt as number,
-        }
+        return upgradedSession(value, 'easy', groups, '')
     }
     return null
+}
+
+function upgradedSession(
+    value: Record<string, unknown>,
+    difficulty: Difficulty,
+    groups: SavedGroup[],
+    id: string,
+): SavedSession {
+    return {
+        version: 3,
+        id,
+        difficulty,
+        image: value.image as SavedSession['image'],
+        targetCount: value.targetCount as number,
+        cols: value.cols as number,
+        rows: value.rows as number,
+        seed: value.seed as number,
+        groups,
+        timer: value.timer as SavedSession['timer'],
+        moves: value.moves as number,
+        hints: value.hints as number,
+        updatedAt: value.updatedAt as number,
+    }
 }
 
 function upgradeLegacyGroups(rawGroups: unknown[]): SavedGroup[] | null {

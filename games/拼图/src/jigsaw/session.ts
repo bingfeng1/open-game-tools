@@ -3,7 +3,10 @@ import { findPreset } from './presets'
 import type { SavedSession } from './storage'
 import type { Difficulty } from './types'
 
+export const MAX_SAVED_SESSIONS = 8
+
 export interface SavedSummary {
+    id: string
     title: string
     thumbnailUrl: string
     ownsThumbnailUrl: boolean
@@ -11,6 +14,16 @@ export interface SavedSummary {
     progress: number
     elapsedMs: number
     difficulty: Difficulty
+    updatedAt: number
+}
+
+export function newSessionId(): string {
+    const cryptoWithUuid = typeof crypto === 'undefined' ? undefined : (crypto as Crypto & { randomUUID?: () => string })
+    if (typeof cryptoWithUuid?.randomUUID === 'function') {
+        return cryptoWithUuid.randomUUID()
+    }
+    const randomPart = Math.random().toString(36).slice(2, 10)
+    return `puzzle-${Date.now().toString(36)}-${randomPart}`
 }
 
 export function isSessionCompatible(session: SavedSession): boolean {
@@ -60,6 +73,7 @@ export function createSavedSummary(session: SavedSession): SavedSummary | null {
     }
     const total = session.cols * session.rows
     return {
+        id: session.id,
         title,
         thumbnailUrl,
         ownsThumbnailUrl,
@@ -67,5 +81,6 @@ export function createSavedSummary(session: SavedSession): SavedSummary | null {
         progress: total <= 1 ? 1 : (total - session.groups.length) / (total - 1),
         elapsedMs: session.timer.elapsedMs,
         difficulty: session.difficulty,
+        updatedAt: session.updatedAt,
     }
 }

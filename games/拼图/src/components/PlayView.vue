@@ -49,7 +49,7 @@ defineExpose({ getCanvasHost })
     <section class="play-page" aria-label="拼图桌">
                 <header class="play-bar">
                     <div class="play-identity">
-                        <button class="icon-button" type="button" title="返回设置" aria-label="返回设置" @click="emit('back')">
+                        <button class="icon-button" type="button" title="暂存并返回首页" aria-label="暂存并返回首页" @click="emit('back')">
                             <svg class="icon"><use href="#i-arrow-left" /></svg>
                         </button>
                         <div class="play-title">

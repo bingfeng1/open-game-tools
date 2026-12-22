@@ -6,6 +6,7 @@ import { loadPreset, loadSavedCustomImage, type LoadedImage } from '../jigsaw/im
 import { createBoardGeometry } from '../jigsaw/outline'
 import { findPreset } from '../jigsaw/presets'
 import { newSeed } from '../jigsaw/random'
+import { MAX_SAVED_SESSIONS, newSessionId } from '../jigsaw/session'
 import { PuzzleScene, type SceneAction } from '../jigsaw/scene'
 import type { SavedSession } from '../jigsaw/storage'
 import type { CompletionResult, Difficulty, EngineSnapshot, SavedGroup } from '../jigsaw/types'
@@ -23,6 +24,7 @@ interface ActiveRuntime {
     cols: number
     rows: number
     seed: number
+    sessionId: string
     difficulty: Difficulty
     scene: PuzzleScene | null
 }
@@ -32,6 +34,7 @@ interface LaunchOptions {
     cols: number
     rows: number
     targetCount: number
+    sessionId: string
     difficulty: Difficulty
     groups?: SavedGroup[]
     moves?: number
@@ -119,7 +122,8 @@ export function useJigsawGame(options: GameComposableOptions) {
             return null
         }
         return {
-            version: 2,
+            version: 3,
+            id: runtime.sessionId,
             difficulty: runtime.difficulty,
             image: imagePayload,
             targetCount: runtime.targetCount,
@@ -135,14 +139,13 @@ export function useJigsawGame(options: GameComposableOptions) {
     }
 
     const {
-        savedSummary,
+        savedSummaries,
         saveState,
         persistNow,
-        wipeSessionStorage,
-        clearLoadedRecord,
-        discardSavedRecord,
-        restoreSavedSummary,
-        takeSavedRecord,
+        refreshSavedSummaries,
+        restoreSavedSummaries,
+        getSavedRecord,
+        removeSavedSession,
         dispose: disposeSavedSession,
     } = useSavedSession({ buildSession: buildSavedSession, showToast })
     setSaveTickHandler(persistNow)
@@ -160,14 +163,18 @@ export function useJigsawGame(options: GameComposableOptions) {
         if (!image || loadingImage.value) {
             return
         }
-        if (savedSummary.value) {
+        if (savedSummaries.value.length >= MAX_SAVED_SESSIONS) {
+            const oldest = savedSummaries.value[savedSummaries.value.length - 1]
+            if (!oldest) {
+                return
+            }
             askConfirm({
-                title: '开始新的拼图？',
-                message: '开始新拼图会替换上次未完成的进度。',
-                confirmLabel: '开始新拼图',
+                title: '暂存已满',
+                message: `最多同时暂存 ${MAX_SAVED_SESSIONS} 局。移除最早暂存的「${oldest.title}」并开始新局吗？`,
+                confirmLabel: '移除并开始',
                 cancelLabel: '再想想',
                 onConfirm: async () => {
-                    await discardSavedRecord()
+                    await removeSavedSession(oldest.id)
                     await startNewGame(image, targetCount.value)
                 },
             })
@@ -183,6 +190,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             cols: grid.cols,
             rows: grid.rows,
             targetCount: grid.target,
+            sessionId: newSessionId(),
             difficulty: difficulty.value,
         })
         persistNow()
@@ -219,6 +227,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             cols: launch.cols,
             rows: launch.rows,
             seed: launch.seed,
+            sessionId: launch.sessionId,
             difficulty: launch.difficulty,
             scene: null,
         }
@@ -298,7 +307,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         complete.value = true
         selectedGroupId.value = null
         saveState.value = 'idle'
-        void wipeSessionStorage()
+        void removeSavedSession(runtime.sessionId)
     }
 
     function handleHint(): void {
@@ -343,6 +352,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 cols: runtime.cols,
                 rows: runtime.rows,
                 targetCount: runtime.targetCount,
+                sessionId: runtime.sessionId,
                 difficulty: runtime.difficulty,
             })
             persistNow()
@@ -365,36 +375,17 @@ export function useJigsawGame(options: GameComposableOptions) {
         if (!runtime || complete.value) {
             return
         }
-        const doBack = async (): Promise<void> => {
-            await returnToSetup(runtime)
-        }
-        const snapshot = runtime.engine.snapshot()
-        if (snapshot.connected > 0 || snapshot.moves > 0) {
-            askConfirm({
-                title: '收起这一局？',
-                message: '回到设置后，这一局未完成的进度会被清除；同一张图片也会从设置页重新开始。',
-                confirmLabel: '返回设置',
-                cancelLabel: '继续拼',
-                onConfirm: doBack,
-            })
-            return
-        }
-        void doBack().catch((error) => showToast(describeError(error)))
-    }
-
-    async function returnToSetup(runtime: ActiveRuntime): Promise<void> {
         stopClock()
+        const flushed = persistNow()
         runtime.scene?.destroy()
         active = null
-        adoptImage(runtime.image, runtime.targetCount)
-        difficulty.value = runtime.difficulty
-        gameInfo.value = null
-        selectedGroupId.value = null
-        complete.value = false
-        completion.value = null
-        saveState.value = 'idle'
-        screen.value = 'setup'
-        await wipeSessionStorage()
+        forgetImage()
+        clearPlayingState()
+        screen.value = 'home'
+        void (async () => {
+            await flushed
+            await refreshSavedSummaries()
+        })().catch((error) => showToast(describeError(error)))
     }
 
     async function handleReplay(): Promise<void> {
@@ -408,6 +399,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 cols: runtime.cols,
                 rows: runtime.rows,
                 targetCount: runtime.targetCount,
+                sessionId: newSessionId(),
                 difficulty: runtime.difficulty,
             })
             persistNow()
@@ -423,7 +415,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         forgetImage()
         clearPlayingState()
         screen.value = 'home'
-        await wipeSessionStorage()
+        await refreshSavedSummaries()
     }
 
     function clearPlayingState(): void {
@@ -435,8 +427,8 @@ export function useJigsawGame(options: GameComposableOptions) {
         saveState.value = 'idle'
     }
 
-    async function handleContinue(): Promise<void> {
-        const record = takeSavedRecord()
+    async function handleContinue(recordId: string): Promise<void> {
+        const record = getSavedRecord(recordId)
         if (!record || loadingImage.value) {
             return
         }
@@ -459,23 +451,38 @@ export function useJigsawGame(options: GameComposableOptions) {
                 cols: record.cols,
                 rows: record.rows,
                 targetCount: record.targetCount,
+                sessionId: record.id,
                 difficulty: record.difficulty,
                 groups: record.groups,
                 moves: record.moves,
                 hints: record.hints,
                 timer: record.timer,
             })
-            clearLoadedRecord()
             persistNow()
         } catch (error) {
-            clearLoadedRecord()
-            await wipeSessionStorage()
-            showToast('上次的拼图无法继续，已为你清理存档')
+            await removeSavedSession(recordId)
+            showToast('上次的拼图无法继续，已移除这个暂存')
             console.warn('[拼图] 恢复失败', error)
         } finally {
             loadingImage.value = false
             loadingLabel.value = ''
         }
+    }
+
+    function handleRemoveSaved(id: string): void {
+        const summary = savedSummaries.value.find((item) => item.id === id)
+        if (!summary) {
+            return
+        }
+        askConfirm({
+            title: '移除这个暂存？',
+            message: `「${summary.title}」的拼图进度、用时和步数都会被移除，无法恢复。`,
+            confirmLabel: '移除',
+            cancelLabel: '保留',
+            onConfirm: async () => {
+                await removeSavedSession(id)
+            },
+        })
     }
 
     function handleVisibilityChange(): void {
@@ -493,7 +500,7 @@ export function useJigsawGame(options: GameComposableOptions) {
 
     onMounted(() => {
         document.addEventListener('visibilitychange', handleVisibilityChange)
-        void restoreSavedSummary()
+        void restoreSavedSummaries()
     })
 
     onBeforeUnmount(() => {
@@ -513,7 +520,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         difficulty,
         loadingImage,
         loadingLabel,
-        savedSummary,
+        savedSummaries,
         gameInfo,
         elapsedMs,
         saveState,
@@ -526,6 +533,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         leaveSetupToHome,
         handleStartFromSetup,
         handleContinue,
+        handleRemoveSaved,
         handleBackToSetup,
         handleReshuffle,
         handleReplay,

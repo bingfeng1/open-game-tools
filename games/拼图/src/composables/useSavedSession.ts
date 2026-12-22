@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { createSavedSummary, type SavedSummary } from '../jigsaw/session'
-import { clearSession, readSession, writeSession, type SavedSession } from '../jigsaw/storage'
+import { clearSession, readSessions, writeSession, type SavedSession } from '../jigsaw/storage'
 import type { SaveState } from '../jigsaw/types'
 
 interface SavedSessionOptions {
@@ -9,16 +9,16 @@ interface SavedSessionOptions {
 }
 
 /**
- * 自动保存队列、启动时恢复摘要、清理与存档失效降级。
- * 队列中的旧写入通过 epoch 作废，避免清除后被旧状态覆盖。
+ * 多局暂存的 IndexedDB 存取队列。每局用独立 id 存一条记录；
+ * 摘要列表按最近更新排序，删除/完成只影响对应的一局。
  */
 export function useSavedSession(options: SavedSessionOptions) {
-    const savedSummary = ref<SavedSummary | null>(null)
+    const savedSummaries = ref<SavedSummary[]>([])
     const saveState = ref<SaveState>('idle')
-    let savedRecord: SavedSession | null = null
+    let savedRecords = new Map<string, SavedSession>()
     let storageAvailable = true
     let storageQueue: Promise<void> = Promise.resolve()
-    let storageEpoch = 0
+    let pendingWrites = 0
 
     function enqueueStorage(task: () => Promise<void>): Promise<void> {
         const next = storageQueue.then(task, task)
@@ -36,106 +36,117 @@ export function useSavedSession(options: SavedSessionOptions) {
         options.showToast('自动保存不可用，当前拼图仍可继续')
     }
 
-    function persistNow(): void {
+    function persistNow(): Promise<void> {
         if (!storageAvailable) {
             saveState.value = 'unavailable'
-            return
+            return Promise.resolve()
         }
         const session = options.buildSession()
         if (!session) {
-            return
-        }
-        const epoch = storageEpoch
-        saveState.value = 'saving'
-        void enqueueStorage(async () => {
-            if (epoch !== storageEpoch) {
-                return
-            }
-            try {
-                await writeSession(session)
-                if (epoch === storageEpoch) {
-                    saveState.value = 'saved'
-                }
-            } catch (error) {
-                handleStorageFailure(error)
-            }
-        })
-    }
-
-    function wipeSessionStorage(): Promise<void> {
-        storageEpoch += 1
-        if (!storageAvailable) {
             return Promise.resolve()
         }
+        pendingWrites += 1
+        saveState.value = 'saving'
         return enqueueStorage(async () => {
             try {
-                await clearSession()
+                await writeSession(session)
+                savedRecords.set(session.id, session)
             } catch (error) {
                 handleStorageFailure(error)
+            } finally {
+                pendingWrites = Math.max(0, pendingWrites - 1)
+                if (pendingWrites === 0 && storageAvailable) {
+                    saveState.value = 'saved'
+                }
             }
         })
     }
 
-    function forgetSavedSummary(): void {
-        const summary = savedSummary.value
-        if (summary?.ownsThumbnailUrl) {
-            URL.revokeObjectURL(summary.thumbnailUrl)
+    function revokeSummaries(summaries: SavedSummary[]): void {
+        for (const summary of summaries) {
+            if (summary.ownsThumbnailUrl) {
+                URL.revokeObjectURL(summary.thumbnailUrl)
+            }
         }
-        savedSummary.value = null
     }
 
-    function clearLoadedRecord(): void {
-        savedRecord = null
-        forgetSavedSummary()
+    function replaceSessions(sessions: SavedSession[], notifyInvalid: boolean, invalid: number): void {
+        revokeSummaries(savedSummaries.value)
+        savedRecords = new Map()
+        const summaries: SavedSummary[] = []
+        for (const session of sessions) {
+            savedRecords.set(session.id, session)
+            const summary = createSavedSummary(session)
+            if (summary) {
+                summaries.push(summary)
+            }
+        }
+        summaries.sort((a, b) => b.updatedAt - a.updatedAt)
+        savedSummaries.value = summaries
+        if (notifyInvalid && invalid > 0) {
+            options.showToast(`有 ${invalid} 个暂存无法读取，已忽略`)
+        }
     }
 
-    async function discardSavedRecord(): Promise<void> {
-        clearLoadedRecord()
-        await wipeSessionStorage()
-    }
-
-    async function restoreSavedSummary(): Promise<void> {
+    async function restoreSavedSummaries(): Promise<void> {
+        if (!storageAvailable) {
+            return
+        }
         try {
-            const result = await readSession()
-            if (result.invalid) {
-                await wipeSessionStorage()
-                options.showToast('上次的进度已经损坏，已为你清理')
-                return
-            }
-            if (!result.session) {
-                return
-            }
-            const summary = createSavedSummary(result.session)
-            if (!summary) {
-                await wipeSessionStorage()
-                options.showToast('上次的进度无法读取，已为你清理')
-                return
-            }
-            savedRecord = result.session
-            savedSummary.value = summary
+            const result = await readSessions()
+            replaceSessions(result.sessions, true, result.invalid)
         } catch (error) {
             handleStorageFailure(error)
         }
     }
 
-    function takeSavedRecord(): SavedSession | null {
-        return savedRecord
+    /** 切换到首页时重新读取，先等待队列里的最新写入完成。 */
+    async function refreshSavedSummaries(): Promise<void> {
+        if (!storageAvailable) {
+            return
+        }
+        await storageQueue
+        try {
+            const result = await readSessions()
+            replaceSessions(result.sessions, false, result.invalid)
+        } catch (error) {
+            handleStorageFailure(error)
+        }
+    }
+
+    function getSavedRecord(id: string): SavedSession | null {
+        return savedRecords.get(id) ?? null
+    }
+
+    /** 删除指定的一局；摘要先更新，再排队删除 IndexedDB 记录。 */
+    async function removeSavedSession(id: string): Promise<void> {
+        const removed = savedSummaries.value.find((summary) => summary.id === id)
+        if (removed?.ownsThumbnailUrl) {
+            URL.revokeObjectURL(removed.thumbnailUrl)
+        }
+        savedSummaries.value = savedSummaries.value.filter((summary) => summary.id !== id)
+        savedRecords.delete(id)
+        await enqueueStorage(async () => {
+            try {
+                await clearSession(id)
+            } catch (error) {
+                handleStorageFailure(error)
+            }
+        })
     }
 
     function dispose(): void {
-        forgetSavedSummary()
+        revokeSummaries(savedSummaries.value)
     }
 
     return {
-        savedSummary,
+        savedSummaries,
         saveState,
         persistNow,
-        wipeSessionStorage,
-        forgetSavedSummary,
-        clearLoadedRecord,
-        discardSavedRecord,
-        restoreSavedSummary,
-        takeSavedRecord,
+        refreshSavedSummaries,
+        restoreSavedSummaries,
+        getSavedRecord,
+        removeSavedSession,
         dispose,
     }
 }

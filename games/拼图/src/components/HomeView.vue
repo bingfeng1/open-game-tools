@@ -1,19 +1,23 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { formatTime } from '../jigsaw/format'
 import { PRESETS, type PresetDefinition } from '../jigsaw/presets'
+import SavedSessionsOverlay from './SavedSessionsOverlay.vue'
 import type { SavedSummary } from '../jigsaw/session'
 
 const props = defineProps<{
-    savedSummary: SavedSummary | null
+    savedSummaries: SavedSummary[]
     loading: boolean
 }>()
 const emit = defineEmits<{
     'choose-file': [file: File]
     'choose-preset': [preset: PresetDefinition]
-    continue: []
+    continue: [id: string]
+    remove: [id: string]
 }>()
 const fileInput = ref<HTMLInputElement | null>(null)
+const savedSummary = computed(() => props.savedSummaries[0] ?? null)
+const showAllSaved = ref(false)
 
 function openFilePicker(): void {
     if (!props.loading) {
@@ -55,31 +59,42 @@ function onDrop(event: DragEvent): void {
                 </header>
 
                 <div class="home-main">
-                    <button
-                        v-if="savedSummary"
-                        class="continue-card"
-                        type="button"
-                        :disabled="loading"
-                        @click="emit('continue')"
-                    >
-                        <span class="continue-thumb">
-                            <img :src="savedSummary.thumbnailUrl" alt="" draggable="false" />
-                        </span>
-                        <span class="continue-copy">
-                            <small>上次还没拼完</small>
-                            <strong>{{ savedSummary.title }}</strong>
-                            <span>
-                                {{ savedSummary.total }} 片 ·
-                                <template v-if="savedSummary.difficulty === 'hard'">困难模式 · 进度已隐藏</template>
-                                <template v-else>完成 {{ Math.round(savedSummary.progress * 100) }}%</template>
-                                · 用时 {{ formatTime(savedSummary.elapsedMs) }}
+                    <div v-if="savedSummary" class="continue-row">
+                        <button
+                            class="continue-card"
+                            type="button"
+                            :disabled="loading"
+                            @click="emit('continue', savedSummary.id)"
+                        >
+                            <span class="continue-thumb">
+                                <img :src="savedSummary.thumbnailUrl" alt="" draggable="false" />
                             </span>
-                        </span>
-                        <span class="continue-action">
-                            继续拼图
+                            <span class="continue-copy">
+                                <small>上次还没拼完</small>
+                                <strong>{{ savedSummary.title }}</strong>
+                                <span>
+                                    {{ savedSummary.total }} 片 ·
+                                    <template v-if="savedSummary.difficulty === 'hard'">困难模式 · 进度已隐藏</template>
+                                    <template v-else>完成 {{ Math.round(savedSummary.progress * 100) }}%</template>
+                                    · 用时 {{ formatTime(savedSummary.elapsedMs) }}
+                                </span>
+                            </span>
+                            <span class="continue-action">
+                                继续拼图
+                                <svg class="icon"><use href="#i-arrow-right" /></svg>
+                            </span>
+                        </button>
+                        <button
+                            v-if="savedSummaries.length > 1"
+                            class="saved-all-button"
+                            type="button"
+                            :disabled="loading"
+                            @click="showAllSaved = true"
+                        >
+                            <span><strong>{{ savedSummaries.length }}</strong> 局暂存</span>
                             <svg class="icon"><use href="#i-arrow-right" /></svg>
-                        </span>
-                    </button>
+                        </button>
+                    </div>
 
                     <div class="hero-grid">
                         <div class="hero-copy">
@@ -151,4 +166,12 @@ function onDrop(event: DragEvent): void {
                     @change="handleFileInput"
                 />
             </section>
+
+    <SavedSessionsOverlay
+        v-if="showAllSaved && savedSummaries.length > 0"
+        :sessions="savedSummaries"
+        @close="showAllSaved = false"
+        @continue="emit('continue', $event)"
+        @remove="emit('remove', $event)"
+    />
 </template>
