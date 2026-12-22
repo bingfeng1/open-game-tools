@@ -58,3 +58,14 @@ export interface EngineSnapshot {
     moves: number
     hints: number
 }
+
+export type SaveState = 'idle' | 'saving' | 'saved' | 'unavailable'
+
+export interface CompletionResult {
+    elapsedMs: number
+    moves: number
+    hints: number
+    total: number
+    cols: number
+    rows: number
+}

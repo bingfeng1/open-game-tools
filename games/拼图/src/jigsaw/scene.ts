@@ -1,6 +1,8 @@
 import Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
+import { PuzzleCamera } from './camera'
 import type { SnapOutcome, JigsawEngine } from './engine'
+import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
 import type { PuzzleGroup } from './types'
 
 export type SceneAction = 'drag-start' | 'drop' | 'snap'
@@ -9,10 +11,6 @@ export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
     onAction: (action: SceneAction) => void
 }
-
-const BASE_STROKE = 'rgba(43, 30, 18, 0.62)'
-const SELECTED_STROKE = '#9e5729'
-const HINT_STROKE = '#b97920'
 
 /**
  * Konva 场景适配层：负责渲染、命中、拖拽生命周期、相机和选中/提示样式。
@@ -26,6 +24,7 @@ export class PuzzleScene {
     private readonly engine: JigsawEngine
     private readonly image: HTMLCanvasElement
     private readonly callbacks: SceneCallbacks
+    private readonly camera: PuzzleCamera
     private readonly groupViews = new Map<number, Konva.Group>()
     private readonly resizeObserver: ResizeObserver
     private readonly activeTweens: Konva.Tween[] = []
@@ -36,8 +35,6 @@ export class PuzzleScene {
     private hintGroupIds = new Set<number>()
     private hintTimer: number | undefined
     private panCleanup: (() => void) | null = null
-    private minScale = 0.05
-    private maxScale = 20
 
     constructor(container: HTMLDivElement, engine: JigsawEngine, image: HTMLCanvasElement, callbacks: SceneCallbacks) {
         this.container = container
@@ -51,6 +48,7 @@ export class PuzzleScene {
             width: Math.max(1, container.clientWidth),
             height: Math.max(1, container.clientHeight),
         })
+        this.camera = new PuzzleCamera(this.stage)
         this.layer = new Konva.Layer({ listening: true })
         this.stage.add(this.layer)
 
@@ -98,39 +96,16 @@ export class PuzzleScene {
 
     /** 重新计算视图，使画框和所有拼图组都进入视野。 */
     fitAll(): void {
-        if (this.destroyed) {
-            return
+        if (!this.destroyed) {
+            this.camera.fit(this.engine.getBounds())
         }
-        const stageWidth = this.stage.width()
-        const stageHeight = this.stage.height()
-        if (stageWidth <= 1 || stageHeight <= 1) {
-            return
-        }
-        const bounds = this.engine.getBounds()
-        if (bounds.width <= 0 || bounds.height <= 0) {
-            return
-        }
-        const padding = Math.max(22, Math.min(stageWidth, stageHeight) * 0.055)
-        const scale = Math.max(
-            0.02,
-            Math.min((stageWidth - padding * 2) / bounds.width, (stageHeight - padding * 2) / bounds.height),
-        )
-        this.stage.scale({ x: scale, y: scale })
-        this.stage.position({
-            x: (stageWidth - bounds.width * scale) / 2 - bounds.x * scale,
-            y: (stageHeight - bounds.height * scale) / 2 - bounds.y * scale,
-        })
-        this.minScale = scale * 0.72
-        this.maxScale = Math.max(2.6, scale * 8)
-        this.stage.batchDraw()
     }
 
     zoomBy(factor: number): void {
         if (this.busy || this.destroyed) {
             return
         }
-        const pointer = { x: this.stage.width() / 2, y: this.stage.height() / 2 }
-        this.zoomAt(pointer, factor)
+        this.camera.zoomBy(factor)
     }
 
     /** 返回是否真的显示了提示（场景忙碌时不显示）。 */
@@ -265,23 +240,7 @@ export class PuzzleScene {
         if (!view) {
             return
         }
-        const isHint = this.hintGroupIds.has(groupId)
-        const isSelected = this.selectedGroupId === groupId
-        const style = {
-            stroke: isHint ? HINT_STROKE : isSelected ? SELECTED_STROKE : BASE_STROKE,
-            strokeWidth: isHint ? 2.5 : isSelected ? 2 : 1.1,
-            shadowColor: isHint
-                ? 'rgba(185, 121, 32, 0.9)'
-                : isSelected
-                  ? 'rgba(120, 65, 24, 0.85)'
-                  : 'rgba(48, 32, 14, 0.4)',
-            shadowBlur: isHint ? 15 : isSelected ? 13 : 5,
-            shadowOpacity: isHint ? 0.82 : isSelected ? 0.58 : 0.38,
-            shadowOffsetY: isHint || isSelected ? 4 : 2,
-        }
-        for (const child of view.getChildren()) {
-            child.setAttrs(style)
-        }
+        applyGroupStyle(view, this.hintGroupIds.has(groupId), this.selectedGroupId === groupId)
         this.layer.batchDraw()
     }
 
@@ -408,23 +367,7 @@ export class PuzzleScene {
             return
         }
         const factor = event.evt.deltaY > 0 ? 1 / 1.1 : 1.1
-        this.zoomAt(pointer, factor)
-    }
-
-    private zoomAt(pointer: { x: number; y: number }, factor: number): void {
-        const oldScale = this.stage.scaleX()
-        const newScale = Math.min(this.maxScale, Math.max(this.minScale, oldScale * factor))
-        if (Math.abs(newScale - oldScale) < 1e-6) {
-            return
-        }
-        const worldX = (pointer.x - this.stage.x()) / oldScale
-        const worldY = (pointer.y - this.stage.y()) / oldScale
-        this.stage.scale({ x: newScale, y: newScale })
-        this.stage.position({
-            x: pointer.x - worldX * newScale,
-            y: pointer.y - worldY * newScale,
-        })
-        this.stage.batchDraw()
+        this.camera.zoomAt(pointer, factor)
     }
 
     private readonly handleStageMouseDown = (event: KonvaEventObject<MouseEvent>): void => {

@@ -1,0 +1,150 @@
+/* ---------- Responsive desktop narrowing ---------- */
+
+@media (max-width: 1210px) {
+    .home-page,
+    .setup-page {
+        padding-right: 38px;
+        padding-left: 38px;
+    }
+
+    .hero-grid {
+        grid-template-columns: minmax(0, 1fr) minmax(360px, 0.88fr);
+        gap: 42px;
+    }
+
+    .hero-copy h1 {
+        font-size: clamp(43px, 5.2vw, 62px);
+    }
+
+    .save-chip {
+        display: none;
+    }
+
+    .play-bar {
+        gap: 14px;
+        padding-right: 16px;
+        padding-left: 16px;
+    }
+
+    .play-tools {
+        gap: 7px;
+    }
+
+    .tool-button {
+        padding-right: 6px;
+        padding-left: 6px;
+    }
+}
+
+@media (max-width: 1060px) {
+    .hero-grid {
+        gap: 28px;
+    }
+
+    .hero-lead {
+        font-size: 14px;
+    }
+
+    .upload-copy small {
+        font-size: 10.5px;
+    }
+
+    .setup-main {
+        gap: 32px;
+    }
+
+    .setup-page {
+        padding-right: 30px;
+        padding-left: 30px;
+    }
+
+    .play-title strong {
+        max-width: 125px;
+    }
+
+    .tool-button {
+        font-size: 10.5px;
+    }
+
+    .play-tools {
+        gap: 4px;
+    }
+
+    .stat-block {
+        min-width: 42px;
+    }
+}
+
+@media (max-height: 760px) {
+    .site-header {
+        padding-top: 18px;
+        padding-bottom: 10px;
+    }
+
+    .home-main {
+        padding-top: 5px;
+        padding-bottom: 16px;
+    }
+
+    .hero-copy h1 {
+        font-size: clamp(41px, 4.5vw, 64px);
+    }
+
+    .hero-lead {
+        margin-top: 16px;
+    }
+
+    .upload-zone {
+        margin-top: 23px;
+    }
+
+    .preset-list {
+        gap: 11px;
+    }
+
+    .home-footer {
+        padding-top: 11px;
+    }
+
+    .setup-header {
+        padding-top: 15px;
+        padding-bottom: 6px;
+    }
+
+    .setup-main {
+        padding-top: 0;
+        padding-bottom: 7px;
+    }
+
+    .preview-frame > img {
+        max-height: 56vh;
+    }
+
+    .setup-panel h1 {
+        font-size: clamp(31px, 3vw, 43px);
+    }
+
+    .count-control {
+        margin-top: 16px;
+        padding-top: 15px;
+    }
+
+    .grid-explanation {
+        min-height: 34px;
+    }
+
+    .result-card {
+        padding-top: 22px;
+        padding-bottom: 20px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+    }
+}

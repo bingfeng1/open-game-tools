@@ -1,0 +1,123 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { formatTime } from '../jigsaw/format'
+import type { LoadedImage } from '../jigsaw/image'
+import type { EngineSnapshot, SaveState } from '../jigsaw/types'
+import OriginalOverlay from './OriginalOverlay.vue'
+
+const props = defineProps<{
+    image: LoadedImage
+    info: EngineSnapshot | null
+    elapsedMs: number
+    saveState: SaveState
+}>()
+const emit = defineEmits<{
+    back: []
+    hint: []
+    reshuffle: []
+    'zoom-in': []
+    'zoom-out': []
+    'fit-all': []
+}>()
+
+const canvasHost = ref<HTMLDivElement | null>(null)
+const showOriginal = ref(false)
+const progressPercent = computed(() => Math.round((props.info?.progress ?? 0) * 100))
+const timerText = computed(() => formatTime(props.elapsedMs))
+const saveLabel = computed(() => {
+    if (props.saveState === 'saving') {
+        return '正在保存…'
+    }
+    if (props.saveState === 'saved') {
+        return '已在本地保存'
+    }
+    if (props.saveState === 'unavailable') {
+        return '自动保存不可用'
+    }
+    return ''
+})
+
+function getCanvasHost(): HTMLDivElement | null {
+    return canvasHost.value
+}
+
+defineExpose({ getCanvasHost })
+</script>
+
+<template>
+    <section class="play-page" aria-label="拼图桌">
+                <header class="play-bar">
+                    <div class="play-identity">
+                        <button class="icon-button" type="button" title="返回设置" aria-label="返回设置" @click="emit('back')">
+                            <svg class="icon"><use href="#i-arrow-left" /></svg>
+                        </button>
+                        <div class="play-title">
+                            <strong>{{ image.title }}</strong>
+                            <span>{{ info?.total ?? 0 }} 片拼图</span>
+                        </div>
+                        <span class="save-chip" :class="{ 'save-chip--warning': saveState === 'unavailable' }">
+                            <i></i>{{ saveLabel }}
+                        </span>
+                    </div>
+
+                    <div class="progress-block">
+                        <div class="progress-copy">
+                            <span>拼合进度</span>
+                            <strong>{{ progressPercent }}%</strong>
+                        </div>
+                        <div class="progress-track" role="progressbar" aria-label="拼合进度" :aria-valuenow="progressPercent" aria-valuemin="0" aria-valuemax="100">
+                            <i :style="{ width: `${progressPercent}%` }"></i>
+                        </div>
+                    </div>
+
+                    <div class="play-tools">
+                        <span class="stat"><svg class="icon"><use href="#i-clock" /></svg></span>
+                        <div class="stat-block">
+                            <small>用时</small>
+                            <strong>{{ timerText }}</strong>
+                        </div>
+                        <div class="stat-block stat-block--moves">
+                            <small>步数</small>
+                            <strong>{{ info?.moves ?? 0 }}</strong>
+                        </div>
+                        <span class="tool-divider"></span>
+                        <button class="tool-button" type="button" title="提示一对相邻拼块" aria-label="提示一对相邻拼块" @click="emit('hint')">
+                            <svg class="icon"><use href="#i-bulb" /></svg>
+                            <span>提示</span>
+                        </button>
+                        <button class="tool-button" type="button" title="查看完整原图" aria-label="查看完整原图" @click="showOriginal = true">
+                            <svg class="icon"><use href="#i-eye" /></svg>
+                            <span>原图</span>
+                        </button>
+                        <button class="tool-button" type="button" title="重新打散这一局" aria-label="重新打散这一局" @click="emit('reshuffle')">
+                            <svg class="icon"><use href="#i-shuffle" /></svg>
+                            <span>重新打散</span>
+                        </button>
+                    </div>
+                </header>
+
+                <div class="play-main">
+                    <div ref="canvasHost" class="puzzle-canvas-host"></div>
+                    <div class="play-tip">
+                        <svg class="icon"><use href="#i-spark" /></svg>
+                        <span>拖动拼块 · 正确相邻会自动吸合 · 拖空白处平移 · 滚轮缩放</span>
+                    </div>
+                    <div class="zoom-tools" aria-label="视图控制">
+                        <button type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
+                            <svg class="icon"><use href="#i-minus" /></svg>
+                        </button>
+                        <button type="button" title="放大" aria-label="放大" @click="emit('zoom-in')">
+                            <svg class="icon"><use href="#i-plus" /></svg>
+                        </button>
+                        <span></span>
+                        <button type="button" title="让全部拼块进入视野" aria-label="适应全部" @click="emit('fit-all')">
+                            <svg class="icon"><use href="#i-fit" /></svg>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+    <Transition name="fade">
+        <OriginalOverlay v-if="showOriginal" :image="image" @close="showOriginal = false" />
+    </Transition>
+</template>
