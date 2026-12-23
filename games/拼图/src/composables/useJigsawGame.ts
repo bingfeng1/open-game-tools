@@ -61,6 +61,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const completion = ref<CompletionResult | null>(null)
     const minimapGeometry = shallowRef<MinimapGeometry | null>(null)
     const minimapViewport = shallowRef<Rect | null>(null)
+    const autoResolveOverlaps = ref(false)
     const frameRenameDialog = ref<{ frameId: number; name: string } | null>(null)
 
     const {
@@ -278,6 +279,9 @@ export function useJigsawGame(options: GameComposableOptions) {
                 },
             })
             minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups, engine.frames)
+            if (autoResolveOverlaps.value) {
+                runtime.scene.enableAutoResolveOverlaps()
+            }
         } catch (error) {
             stopClock()
             active = null
@@ -399,6 +403,30 @@ export function useJigsawGame(options: GameComposableOptions) {
             return
         }
         showToast(`已将「${frameName}」内 ${moved} 组重叠的拼图移开`)
+    }
+
+    /** 顶栏的“自动整理”开关：开启瞬间先清理全场已有重叠，之后每次拖动只检查刚移动的拼图。 */
+    function handleToggleAutoResolve(): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        if (autoResolveOverlaps.value) {
+            autoResolveOverlaps.value = false
+            runtime.scene.setAutoResolveOverlaps(false)
+            showToast('已关闭自动整理')
+            return
+        }
+        const moved = runtime.scene.enableAutoResolveOverlaps()
+        if (moved === null) {
+            return
+        }
+        autoResolveOverlaps.value = true
+        if (moved > 0) {
+            showToast(`已开启自动整理，并整理了 ${moved} 组重叠的拼图`)
+        } else {
+            showToast('已开启自动整理')
+        }
     }
 
     function handleCreateFrame(rect: Rect): void {
@@ -676,6 +704,8 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleFinishToNewImage,
         handleHint,
         handleSpreadOverlaps,
+        autoResolveOverlaps,
+        handleToggleAutoResolve,
         handleCreateFrame,
         frameRenameDialog,
         confirmFrameRename,

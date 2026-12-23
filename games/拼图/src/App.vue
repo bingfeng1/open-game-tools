@@ -40,6 +40,8 @@ const {
     handleFinishToNewImage,
     handleHint,
     handleSpreadOverlaps,
+    autoResolveOverlaps,
+    handleToggleAutoResolve,
     handleCreateFrame,
     frameRenameDialog,
     confirmFrameRename,
@@ -87,11 +89,13 @@ const {
             :info="gameInfo"
             :minimap-geometry="minimapGeometry"
             :minimap-viewport="minimapViewport"
+            :auto-resolve-overlaps="autoResolveOverlaps"
             :elapsed-ms="elapsedMs"
             :save-state="saveState"
             @back="handleBackToSetup"
             @hint="handleHint"
             @spread-overlaps="handleSpreadOverlaps"
+            @toggle-auto-resolve="handleToggleAutoResolve"
             @minimap-navigate="handleMinimapNavigate"
             @create-frame="handleCreateFrame"
             @reshuffle="handleReshuffle"

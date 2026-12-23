@@ -474,8 +474,64 @@ export class JigsawEngine {
         return this.spreadOverlappingGroupsInternal(allowedGroupIds)
     }
 
-    private spreadOverlappingGroupsInternal(allowedGroupIds: Set<number> | null): number[] {
-        const { cellW, cellH } = this.board
+    /**
+     * 自动模式下的局部整理：只检查本次移动过的组；有碰撞的组各自挪到最近空白位置。
+     * 未重叠的移动组和所有静止组保持不动。返回实际挪动的组 id。
+     */
+    resolveMovedGroupsToNearestFree(movedGroupIds: number[]): number[] {
+        const relocated: number[] = []
+        for (const groupId of movedGroupIds) {
+            const group = this.getGroup(groupId)
+            if (!group) {
+                continue
+            }
+            const collides = this.groups.some(
+                (other) => other.id !== groupId && this.groupsOverlapByCells(group, other),
+            )
+            if (!collides) {
+                continue
+            }
+            if (this.relocateGroupToNearestFree(groupId)) {
+                relocated.push(groupId)
+            }
+        }
+        if (relocated.length > 0) {
+            this.fitFramesToMembers()
+        }
+        return relocated
+    }
+
+    /**
+     * 自动开关开启时的一次性全量整理：每个重叠簇沿用保留最大/最上层的规则，
+     * 其余仍重叠的组各自移动到最近的空白位置。
+     */
+    resolveAllOverlapsToNearestFree(): number[] {
+        const toMoveIds = this.findOverlapMoveGroupIds(null)
+        if (toMoveIds.size === 0) {
+            return []
+        }
+        const relocated: number[] = []
+        for (const group of this.groups) {
+            if (!toMoveIds.has(group.id)) {
+                continue
+            }
+            const collides = this.groups.some(
+                (other) => other.id !== group.id && this.groupsOverlapByCells(group, other),
+            )
+            if (!collides) {
+                continue
+            }
+            if (this.relocateGroupToNearestFree(group.id)) {
+                relocated.push(group.id)
+            }
+        }
+        if (relocated.length > 0) {
+            this.fitFramesToMembers()
+        }
+        return relocated
+    }
+
+    private findOverlapMoveGroupIds(allowedGroupIds: Set<number> | null): Set<number> {
         const adjacency = new Map<number, Set<number>>()
         for (const group of this.groups) {
             adjacency.set(group.id, new Set())
@@ -545,6 +601,12 @@ export class JigsawEngine {
                 }
             }
         }
+        return toMoveIds
+    }
+
+    private spreadOverlappingGroupsInternal(allowedGroupIds: Set<number> | null): number[] {
+        const { cellW, cellH } = this.board
+        const toMoveIds = this.findOverlapMoveGroupIds(allowedGroupIds)
         if (toMoveIds.size === 0) {
             return []
         }
@@ -846,6 +908,122 @@ export class JigsawEngine {
         }
         this.fitFramesToMembers()
         return movedIds
+    }
+
+    private frameContainsGroup(frame: PuzzleFrame, group: PuzzleGroup): boolean {
+        return group.pieces.some((placed) => this.pieceCenterInRect(placed, frame))
+    }
+
+    /**
+     * 把整个组移动到最近的、不与任何其他拼图视觉包围盒（含间距）相撞的位置。
+     * 原本所属的分组框会自动扩到新位置；不会把组移进另一个原本不属于的分组框。
+     */
+    private relocateGroupToNearestFree(groupId: number): boolean {
+        const group = this.getGroup(groupId)
+        if (!group) {
+            return false
+        }
+        const bounds = this.getGroupBounds(group)
+        if (bounds.width <= 0 || bounds.height <= 0) {
+            return false
+        }
+        const shortCell = Math.min(this.board.cellW, this.board.cellH)
+        const gap = Math.max(12, shortCell * 0.12)
+        const padding = this.framePadding()
+        const ownerFrames = this.frames.filter((frame) => this.frameContainsGroup(frame, group))
+        const beforeMembers = new Map<number, Set<number>>()
+        for (const frame of ownerFrames) {
+            beforeMembers.set(frame.id, new Set(this.memberGroupIdsInRect(frame)))
+        }
+        const otherFrames = this.frames.filter((frame) => !ownerFrames.includes(frame))
+        const obstacles = this.groups
+            .filter((other) => other.id !== groupId)
+            .map((other) => expandRect(this.getGroupBounds(other), gap))
+
+        const isCollisionFree = (dx: number, dy: number): boolean => {
+            const candidate: Rect = {
+                x: bounds.x + dx,
+                y: bounds.y + dy,
+                width: bounds.width,
+                height: bounds.height,
+            }
+            for (const obstacle of obstacles) {
+                if (rectsOverlap(candidate, obstacle)) {
+                    return false
+                }
+            }
+            for (const frame of otherFrames) {
+                if (this.groupWouldHaveCenterInRect(group, dx, dy, frame)) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        const frameExpansions = (dx: number, dy: number): Array<{ frame: PuzzleFrame; rect: Rect }> | null => {
+            const candidate: Rect = {
+                x: bounds.x + dx,
+                y: bounds.y + dy,
+                width: bounds.width,
+                height: bounds.height,
+            }
+            const expansions: Array<{ frame: PuzzleFrame; rect: Rect }> = []
+            for (const frame of ownerFrames) {
+                const expanded = unionRects(frame, expandRect(candidate, padding))
+                const before = beforeMembers.get(frame.id) ?? new Set<number>()
+                for (const otherId of this.memberGroupIdsInRect(expanded)) {
+                    if (otherId !== groupId && !before.has(otherId)) {
+                        return null
+                    }
+                }
+                expansions.push({ frame, rect: expanded })
+            }
+            return expansions
+        }
+
+        const step = Math.max(4, shortCell * 0.125)
+        const directionCount = 32
+        const maxRings = 320
+        for (let ring = 1; ring <= maxRings; ring += 1) {
+            const radius = ring * step
+            for (let direction = 0; direction < directionCount; direction += 1) {
+                const angle = (Math.PI * 2 * direction) / directionCount
+                const ux = Math.cos(angle)
+                const uy = Math.sin(angle)
+                if (!isCollisionFree(ux * radius, uy * radius)) {
+                    continue
+                }
+                // 沿这条射线收窄到可放下的最近距离，避免步长产生明显多余位移。
+                let low = radius - step
+                let high = radius
+                for (let iteration = 0; iteration < 4; iteration += 1) {
+                    const mid = (low + high) / 2
+                    if (isCollisionFree(ux * mid, uy * mid)) {
+                        high = mid
+                    } else {
+                        low = mid
+                    }
+                }
+                const dx = ux * high
+                const dy = uy * high
+                const expansions = frameExpansions(dx, dy)
+                if (!expansions) {
+                    continue
+                }
+                for (const piece of group.pieces) {
+                    piece.x += dx
+                    piece.y += dy
+                }
+                for (const expansion of expansions) {
+                    expansion.frame.x = expansion.rect.x
+                    expansion.frame.y = expansion.rect.y
+                    expansion.frame.width = expansion.rect.width
+                    expansion.frame.height = expansion.rect.height
+                }
+                return true
+            }
+        }
+        return false
     }
 
     private getGroupBounds(group: PuzzleGroup): Rect {

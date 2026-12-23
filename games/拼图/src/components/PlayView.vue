@@ -15,6 +15,7 @@ const props = defineProps<{
     saveState: SaveState
     minimapGeometry: MinimapGeometry | null
     minimapViewport: Rect | null
+    autoResolveOverlaps: boolean
 }>()
 const emit = defineEmits<{
     back: []
@@ -24,6 +25,7 @@ const emit = defineEmits<{
     'zoom-out': []
     'fit-all': []
     'spread-overlaps': []
+    'toggle-auto-resolve': []
     'minimap-navigate': [point: Point]
     'create-frame': [rect: Rect]
 }>()
@@ -116,6 +118,18 @@ defineExpose({ getCanvasHost })
                         >
                             <svg class="icon"><use href="#i-unstack" /></svg>
                             <span>移出重叠</span>
+                        </button>
+                        <button
+                            class="tool-button tool-button--auto"
+                            :class="{ 'is-active': autoResolveOverlaps }"
+                            type="button"
+                            :title="autoResolveOverlaps ? '关闭自动整理' : '开启后先整理已有重叠；之后每次移动会自动把新重叠的拼图移到最近空位'"
+                            :aria-label="autoResolveOverlaps ? '关闭自动整理' : '自动整理'"
+                            :aria-pressed="autoResolveOverlaps"
+                            @click="emit('toggle-auto-resolve')"
+                        >
+                            <svg class="icon"><use href="#i-spark" /></svg>
+                            <span>自动整理</span>
                         </button>
                         <button
                             class="tool-button tool-button--frame"

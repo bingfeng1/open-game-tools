@@ -61,6 +61,7 @@ export class PuzzleScene {
     private readonly cachePixelRatio: number
     private resizeAnimation = 0
     private busy = false
+    private autoResolveOverlaps = false
     private destroyed = false
     private selectedGroupId: number | null = null
     private hintGroupIds = new Set<number>()
@@ -151,7 +152,8 @@ export class PuzzleScene {
         if (this.busy || this.destroyed) {
             return null
         }
-        return this.finishSpread(this.engine.spreadOverlappingGroups())
+        const before = this.capturePlacementSnapshot()
+        return this.finishSpread(this.engine.spreadOverlappingGroups(), before)
     }
 
     /** 只整理指定命名分组内部的成员；框外拼图不参与，也不影响其他框。 */
@@ -159,10 +161,25 @@ export class PuzzleScene {
         if (this.busy || this.destroyed) {
             return null
         }
-        return this.finishSpread(this.engine.spreadOverlappingGroupsInFrame(frameId))
+        const before = this.capturePlacementSnapshot()
+        return this.finishSpread(this.engine.spreadOverlappingGroupsInFrame(frameId), before)
     }
 
-    private finishSpread(movedGroupIds: number[]): number {
+    setAutoResolveOverlaps(enabled: boolean): void {
+        this.autoResolveOverlaps = enabled
+    }
+
+    /**
+     * 打开自动去重叠开关时先清理一次全场已有重叠；返回被挪动的组数。
+     * 没有重叠返回 0；正在播放其他动画或场景已销毁时返回 null。
+     */
+    enableAutoResolveOverlaps(): number | null {
+        if (this.busy || this.destroyed) {
+            return null
+        }
+        this.autoResolveOverlaps = true
+        const before = this.capturePlacementSnapshot()
+        const movedGroupIds = this.engine.resolveAllOverlapsToNearestFree()
         if (movedGroupIds.length === 0) {
             return 0
         }
@@ -177,8 +194,135 @@ export class PuzzleScene {
         }
         this.syncFrames()
         this.fitAll()
-        this.callbacks.onAction('spread')
+        if (!this.animateGroupChanges(movedGroupIds, before, () => this.callbacks.onAction('spread'))) {
+            this.callbacks.onAction('spread')
+        }
         return movedGroupIds.length
+    }
+
+    private finishSpread(movedGroupIds: number[], before: Map<number, { x: number; y: number }>): number {
+        if (movedGroupIds.length === 0) {
+            return 0
+        }
+        this.clearHint()
+        for (const groupId of movedGroupIds) {
+            const group = this.engine.getGroup(groupId)
+            const view = this.groupViews.get(groupId)
+            if (group && view) {
+                view.position({ x: 0, y: 0 })
+                this.applyPlacementsToShapes(group)
+            }
+        }
+        this.syncFrames()
+        this.fitAll()
+        if (!this.animateGroupChanges(movedGroupIds, before, () => this.callbacks.onAction('spread'))) {
+            this.callbacks.onAction('spread')
+        }
+        return movedGroupIds.length
+    }
+
+    private capturePlacementSnapshot(): Map<number, { x: number; y: number }> {
+        const snapshot = new Map<number, { x: number; y: number }>()
+        for (const group of this.engine.groups) {
+            for (const piece of group.pieces) {
+                snapshot.set(piece.id, { x: piece.x, y: piece.y })
+            }
+        }
+        return snapshot
+    }
+
+    /**
+     * 引擎已经把拼图移到最终位置后，让相关分组节点从旧位置平滑补间到新位置。
+     * 组内拼块形状已经是最终位置，视图偏移量从旧位置逐步回到 0。
+     */
+    private animateGroupChanges(
+        movedGroupIds: number[],
+        before: Map<number, { x: number; y: number }>,
+        onDone: () => void,
+    ): boolean {
+        if (this.destroyed) {
+            return false
+        }
+        const tasks: Array<{ view: Konva.Group; offsetX: number; offsetY: number }> = []
+        for (const groupId of movedGroupIds) {
+            const group = this.engine.getGroup(groupId)
+            const view = this.groupViews.get(groupId)
+            const firstPiece = group?.pieces[0]
+            if (!group || !view || !firstPiece) {
+                continue
+            }
+            const old = before.get(firstPiece.id)
+            if (!old) {
+                continue
+            }
+            const offsetX = old.x - firstPiece.x
+            const offsetY = old.y - firstPiece.y
+            if (Math.abs(offsetX) < 0.01 && Math.abs(offsetY) < 0.01) {
+                continue
+            }
+            tasks.push({ view, offsetX, offsetY })
+        }
+        if (tasks.length === 0) {
+            return false
+        }
+        this.busy = true
+        this.activeTweens.length = 0
+        let remaining = tasks.length
+        for (const task of tasks) {
+            task.view.position({ x: task.offsetX, y: task.offsetY })
+            const tween = new Konva.Tween({
+                node: task.view,
+                duration: 0.24,
+                easing: Konva.Easings.EaseOut,
+                x: 0,
+                y: 0,
+                onFinish: () => {
+                    task.view.position({ x: 0, y: 0 })
+                    remaining -= 1
+                    if (remaining === 0 && !this.destroyed) {
+                        this.activeTweens.length = 0
+                        this.busy = false
+                        onDone()
+                    }
+                },
+            })
+            this.activeTweens.push(tween)
+            tween.play()
+        }
+        return true
+    }
+
+    /**
+     * 自动去重叠开启时，拖动落定后只检查本次移动过的组；如果它压住了别组，
+     * 就把移动组挪到最近空位并播放补间动画。关闭时保持原流程。
+     */
+    private afterMove(movedGroupIds: number[], action: SceneAction): void {
+        if (this.destroyed) {
+            return
+        }
+        if (!this.autoResolveOverlaps) {
+            this.callbacks.onAction(action)
+            return
+        }
+        const before = this.capturePlacementSnapshot()
+        const relocatedGroupIds = this.engine.resolveMovedGroupsToNearestFree(movedGroupIds)
+        if (relocatedGroupIds.length === 0) {
+            this.callbacks.onAction(action)
+            return
+        }
+        this.clearHint()
+        for (const groupId of relocatedGroupIds) {
+            const group = this.engine.getGroup(groupId)
+            const view = this.groupViews.get(groupId)
+            if (group && view) {
+                view.position({ x: 0, y: 0 })
+                this.applyPlacementsToShapes(group)
+            }
+        }
+        this.refreshFrameGeometry()
+        if (!this.animateGroupChanges(relocatedGroupIds, before, () => this.callbacks.onAction(action))) {
+            this.callbacks.onAction(action)
+        }
     }
 
     zoomBy(factor: number): void {
@@ -470,7 +614,7 @@ export class PuzzleScene {
         }
         this.busy = false
         this.refreshFrameGeometry()
-        this.callbacks.onAction('frame-move')
+        this.afterMove(movedGroupIds, 'frame-move')
     }
 
     /** 返回是否真的显示了提示（场景忙碌时不显示）。 */
@@ -656,7 +800,7 @@ export class PuzzleScene {
         if (!candidate) {
             this.engine.applyDrop(groupId, dragX, dragY, null)
             this.settleWithoutSnap(groupId, node)
-            this.callbacks.onAction('drop')
+            this.afterMove([groupId], 'drop')
             return
         }
         this.animateSnapDrop(groupId, node, dragX, dragY, candidate)
@@ -698,7 +842,7 @@ export class PuzzleScene {
                 )
                 this.settleAfterDrop(outcome)
                 this.busy = false
-                this.callbacks.onAction('snap')
+                this.afterMove([outcome.survivorId], 'snap')
             },
         })
         this.activeTweens.push(tween)

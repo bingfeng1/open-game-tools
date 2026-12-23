@@ -475,3 +475,15 @@
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
     pointer-events: none;
 }
+
+.tool-button--auto.is-active {
+    border-color: #4d6754;
+    color: #f8f3e8;
+    background: #4d6754;
+}
+
+.tool-button--auto.is-active:hover {
+    border-color: #3f5947;
+    color: #fffaf0;
+    background: #3f5947;
+}
