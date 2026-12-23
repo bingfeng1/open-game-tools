@@ -18,6 +18,21 @@ export interface CubicCurve {
 }
 
 export type Difficulty = 'easy' | 'hard'
+
+export type PaneId = 'left' | 'right'
+
+export interface PaneView {
+    /** 该栏可见的世界坐标矩形 */
+    viewport: Rect
+    /** 该栏在画布容器中的屏幕矩形（与 Konva Stage 坐标一致） */
+    screen: Rect
+}
+
+export interface PaneViewports {
+    left: PaneView
+    right: PaneView
+    active: PaneId
+}
 export type EdgeSide = 'top' | 'right' | 'bottom' | 'left'
 export type EdgePolarity = 'flat' | 'tab' | 'blank'
 

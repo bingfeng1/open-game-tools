@@ -487,3 +487,92 @@
     color: #fffaf0;
     background: #3f5947;
 }
+
+/* 双栏工作台：分栏覆盖层在 Konva 画布之上；两个视口分别裁剪 */
+.workspace-split {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-auto-rows: minmax(0, 1fr);
+    pointer-events: none;
+}
+
+.workspace-pane {
+    position: relative;
+    z-index: 2;
+    min-width: 0;
+    min-height: 0;
+    pointer-events: none;
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.workspace-pane--left {
+    grid-column: 1;
+}
+
+.workspace-pane--right {
+    grid-column: 3;
+}
+
+.workspace-pane.is-active {
+    background: rgba(255, 252, 244, 0.035);
+    box-shadow: inset 0 0 0 1.5px rgba(107, 133, 109, 0.28);
+}
+
+.workspace-pane-label {
+    position: absolute;
+    top: 14px;
+    left: 16px;
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 3px 10px;
+    border: 1px solid rgba(125, 91, 53, 0.14);
+    border-radius: 999px;
+    color: #817361;
+    background: rgba(252, 247, 236, 0.86);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    box-shadow: 0 2px 6px rgba(75, 55, 32, 0.08);
+}
+
+.workspace-pane.is-active .workspace-pane-label {
+    border-color: rgba(77, 103, 84, 0.38);
+    color: #415848;
+    background: rgba(246, 249, 240, 0.97);
+}
+
+.workspace-divider {
+    position: relative;
+    z-index: 4;
+    grid-column: 2;
+    display: grid;
+    place-items: center;
+    min-height: 0;
+    cursor: col-resize;
+    pointer-events: auto;
+    background: rgba(238, 227, 210, 0.94);
+    box-shadow: inset 1px 0 rgba(255, 255, 255, 0.4), inset -1px 0 rgba(125, 91, 53, 0.08);
+    touch-action: none;
+}
+
+.workspace-divider i {
+    width: 3px;
+    height: 42px;
+    border-radius: 99px;
+    background: rgba(125, 91, 53, 0.3);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.36);
+}
+
+.workspace-divider:hover i {
+    background: rgba(125, 91, 53, 0.52);
+}
+
+.minimap-viewport:not(.minimap-viewport--active) {
+    fill: rgba(108, 84, 58, 0.08);
+    stroke: rgba(108, 84, 58, 0.48);
+    stroke-width: 1.4;
+}

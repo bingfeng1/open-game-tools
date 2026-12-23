@@ -48,7 +48,7 @@ const {
     confirmFrameRename,
     cancelFrameRename,
     minimapGeometry,
-    minimapViewport,
+    paneViewports,
     handleMinimapNavigate,
     zoomIn,
     zoomOut,
@@ -118,7 +118,7 @@ onBeforeUnmount(() => window.removeEventListener('paste', handlePaste))
             :difficulty="difficulty"
             :info="gameInfo"
             :minimap-geometry="minimapGeometry"
-            :minimap-viewport="minimapViewport"
+            :pane-viewports="paneViewports"
             :auto-resolve-overlaps="autoResolveOverlaps"
             :elapsed-ms="elapsedMs"
             :save-state="saveState"

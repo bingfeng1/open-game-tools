@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { formatTime } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
-import type { Difficulty, EngineSnapshot, MinimapGeometry, Point, Rect, SaveState } from '../jigsaw/types'
+import type { Difficulty, EngineSnapshot, MinimapGeometry, PaneId, PaneViewports, Point, Rect, SaveState } from '../jigsaw/types'
 import FrameDrawOverlay from './FrameDrawOverlay.vue'
 import OriginalOverlay from './OriginalOverlay.vue'
 import PuzzleMinimap from './PuzzleMinimap.vue'
@@ -14,7 +14,7 @@ const props = defineProps<{
     elapsedMs: number
     saveState: SaveState
     minimapGeometry: MinimapGeometry | null
-    minimapViewport: Rect | null
+    paneViewports: PaneViewports | null
     autoResolveOverlaps: boolean
 }>()
 const emit = defineEmits<{
@@ -31,8 +31,12 @@ const emit = defineEmits<{
 }>()
 
 const canvasHost = ref<HTMLDivElement | null>(null)
+const splitRatio = ref(0.5)
 const showOriginal = ref(false)
 const groupDrawing = ref(false)
+const activePane = computed<PaneId>(() => props.paneViewports?.active ?? 'left')
+const activeView = computed(() => (props.paneViewports ? props.paneViewports[activePane.value] : null))
+const workspaceColumns = computed(() => `${splitRatio.value}fr 12px ${1 - splitRatio.value}fr`)
 const progressPercent = computed(() => Math.round((props.info?.progress ?? 0) * 100))
 const timerText = computed(() => formatTime(props.elapsedMs))
 const saveLabel = computed(() => {
@@ -63,6 +67,41 @@ function handleFrameDrawCreate(rect: Rect): void {
 
 function handleFrameDrawCancel(): void {
     groupDrawing.value = false
+}
+
+function beginDividerDrag(event: PointerEvent): void {
+    if (event.button !== 0) {
+        return
+    }
+    const root = canvasHost.value
+    if (!root) {
+        return
+    }
+    event.preventDefault()
+    const rect = root.getBoundingClientRect()
+    const dividerWidth = 12
+    const available = rect.width - dividerWidth
+    if (available <= 0) {
+        return
+    }
+    const setFromClientX = (clientX: number): void => {
+        const raw = (clientX - rect.left) / available
+        const minRatio = Math.min(0.45, Math.max(0.28, 360 / available))
+        splitRatio.value = Math.min(1 - minRatio, Math.max(minRatio, raw))
+    }
+    const onMove = (moveEvent: PointerEvent): void => setFromClientX(moveEvent.clientX)
+    const onUp = (): void => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+}
+
+function resetDivider(): void {
+    splitRatio.value = 0.5
 }
 
 defineExpose({ getCanvasHost })
@@ -138,7 +177,7 @@ defineExpose({ getCanvasHost })
                             :title="groupDrawing ? '取消框选分组（Esc）' : '框选拼图创建命名分组；拖动分组标题栏可整组移动'"
                             :aria-label="groupDrawing ? '取消新建分组' : '新建分组'"
                             :aria-pressed="groupDrawing"
-                            :disabled="!minimapViewport"
+                            :disabled="!paneViewports"
                             @click="toggleGroupDrawing"
                         >
                             <svg class="icon"><use href="#i-group" /></svg>
@@ -156,23 +195,53 @@ defineExpose({ getCanvasHost })
                 </header>
 
                 <div class="play-main">
+                    <div class="workspace-split" :style="{ gridTemplateColumns: workspaceColumns }">
+                        <div
+                            class="workspace-pane workspace-pane--left"
+                            :class="{ 'is-active': activePane === 'left' }"
+                            data-puzzle-pane="left"
+                            aria-hidden="true"
+                        >
+                            <span class="workspace-pane-label">拼图板</span>
+                        </div>
+                        <div
+                            class="workspace-divider"
+                            role="separator"
+                            aria-label="左右栏分隔条，拖动调整宽度"
+                            aria-orientation="vertical"
+                            title="拖动调整左右栏宽度，双击恢复对半"
+                            @pointerdown="beginDividerDrag"
+                            @dblclick="resetDivider"
+                        >
+                            <i></i>
+                        </div>
+                        <div
+                            class="workspace-pane workspace-pane--right"
+                            :class="{ 'is-active': activePane === 'right' }"
+                            data-puzzle-pane="right"
+                            aria-hidden="true"
+                        >
+                            <span class="workspace-pane-label">待拼区</span>
+                        </div>
+                    </div>
                     <div ref="canvasHost" class="puzzle-canvas-host"></div>
                     <PuzzleMinimap
-                        v-if="minimapGeometry && minimapViewport"
+                        v-if="minimapGeometry && paneViewports"
                         :geometry="minimapGeometry"
-                        :viewport="minimapViewport"
+                        :viewports="paneViewports"
                         @navigate="emit('minimap-navigate', $event)"
                     />
                     <FrameDrawOverlay
-                        v-if="groupDrawing && minimapViewport"
-                        :viewport="minimapViewport"
+                        v-if="groupDrawing && activeView"
+                        :viewport="activeView.viewport"
+                        :screen="activeView.screen"
                         @create="handleFrameDrawCreate"
                         @cancel="handleFrameDrawCancel"
                     />
                     <div class="play-tip">
                         <svg class="icon"><use href="#i-spark" /></svg>
-                        <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就会吸合 · 双击拆下一块 · 拖空白处平移 · 滚轮缩放</span>
-                        <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 拖空白处平移 · 滚轮缩放</span>
+                        <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就会吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
+                        <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
                     </div>
                     <div class="zoom-tools" aria-label="视图控制">
                         <button type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
@@ -182,7 +251,7 @@ defineExpose({ getCanvasHost })
                             <svg class="icon"><use href="#i-plus" /></svg>
                         </button>
                         <span></span>
-                        <button type="button" title="让全部拼块进入视野" aria-label="适应全部" @click="emit('fit-all')">
+                        <button type="button" title="适应当前栏" aria-label="适应当前栏" @click="emit('fit-all')">
                             <svg class="icon"><use href="#i-fit" /></svg>
                         </button>
                     </div>

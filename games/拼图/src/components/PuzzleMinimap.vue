@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { MinimapGeometry, Point, Rect } from '../jigsaw/types'
+import type { MinimapGeometry, PaneViewports, Point } from '../jigsaw/types'
 
 const props = defineProps<{
     geometry: MinimapGeometry
-    viewport: Rect
+    viewports: PaneViewports
 }>()
 const emit = defineEmits<{
     navigate: [point: Point]
@@ -109,10 +109,19 @@ function handlePointerEnd(event: PointerEvent): void {
             />
             <rect
                 class="minimap-viewport"
-                :x="viewport.x"
-                :y="viewport.y"
-                :width="viewport.width"
-                :height="viewport.height"
+                :class="{ 'minimap-viewport--active': viewports.active === 'left' }"
+                :x="viewports.left.viewport.x"
+                :y="viewports.left.viewport.y"
+                :width="viewports.left.viewport.width"
+                :height="viewports.left.viewport.height"
+            />
+            <rect
+                class="minimap-viewport"
+                :class="{ 'minimap-viewport--active': viewports.active === 'right' }"
+                :x="viewports.right.viewport.x"
+                :y="viewports.right.viewport.y"
+                :width="viewports.right.viewport.width"
+                :height="viewports.right.viewport.height"
             />
         </svg>
     </aside>

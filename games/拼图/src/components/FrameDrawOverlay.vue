@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Rect } from '../jigsaw/types'
 
-const props = defineProps<{ viewport: Rect }>()
+const props = defineProps<{ viewport: Rect; screen: Rect }>()
 const emit = defineEmits<{
     create: [rect: Rect]
     cancel: []
@@ -48,11 +48,15 @@ function handlePointerDown(event: PointerEvent): void {
     if (!point) {
         return
     }
+    const pane = props.screen
+    if (point.x < pane.x || point.x > pane.x + pane.width || point.y < pane.y || point.y > pane.y + pane.height) {
+        return
+    }
     event.preventDefault()
     root.value?.setPointerCapture(event.pointerId)
     dragging = true
-    startX = point.x
-    startY = point.y
+    startX = Math.min(pane.x + pane.width, Math.max(pane.x, point.x))
+    startY = Math.min(pane.y + pane.height, Math.max(pane.y, point.y))
     box.value = { left: startX, top: startY, width: 0, height: 0 }
 }
 
@@ -64,11 +68,14 @@ function handlePointerMove(event: PointerEvent): void {
     if (!point) {
         return
     }
+    const pane = props.screen
+    const x = Math.min(pane.x + pane.width, Math.max(pane.x, point.x))
+    const y = Math.min(pane.y + pane.height, Math.max(pane.y, point.y))
     box.value = {
-        left: Math.min(startX, point.x),
-        top: Math.min(startY, point.y),
-        width: Math.abs(point.x - startX),
-        height: Math.abs(point.y - startY),
+        left: Math.min(startX, x),
+        top: Math.min(startY, y),
+        width: Math.abs(x - startX),
+        height: Math.abs(y - startY),
     }
 }
 
@@ -88,11 +95,12 @@ function handlePointerUp(event: PointerEvent): void {
         return
     }
     const viewport = props.viewport
-    const scaleX = viewport.width / point.width
-    const scaleY = viewport.height / point.height
+    const pane = props.screen
+    const scaleX = viewport.width / pane.width
+    const scaleY = viewport.height / pane.height
     emit('create', {
-        x: viewport.x + current.left * scaleX,
-        y: viewport.y + current.top * scaleY,
+        x: viewport.x + (current.left - pane.x) * scaleX,
+        y: viewport.y + (current.top - pane.y) * scaleY,
         width: current.width * scaleX,
         height: current.height * scaleY,
     })

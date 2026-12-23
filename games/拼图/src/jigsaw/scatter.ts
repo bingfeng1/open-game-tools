@@ -5,6 +5,34 @@ const SCATTER_SEED_SALT = 0x9e3779b9
 
 const TARGET_LAYOUT_ASPECT = 1.6
 
+interface ScatterMetrics {
+    gap: number
+    slotW: number
+    slotH: number
+    regionGap: number
+    trayMinX: number
+}
+
+function getScatterMetrics(board: BoardGeometry): ScatterMetrics {
+    const maxPieceWidth = Math.max(...board.pieces.map((piece) => piece.bbox.width))
+    const maxPieceHeight = Math.max(...board.pieces.map((piece) => piece.bbox.height))
+    const gap = Math.max(4, Math.min(board.cellW, board.cellH) * 0.07)
+    const slotW = maxPieceWidth + gap
+    const slotH = maxPieceHeight + gap
+    const regionGap = Math.max(slotW, slotH) * 0.65
+    return { gap, slotW, slotH, regionGap, trayMinX: board.width + regionGap }
+}
+
+/**
+ * 两栏分割线所在的世界 X：左栏拼图完整落在这条线左侧，右栏拼图完整落在线右侧。
+ * 线和初始待拼区之间留出一段安全间距，宽度大于最大吸附容差，防止跨栏吸附。
+ */
+export function getWorkspacePaneBoundaryX(board: BoardGeometry): number {
+    const metrics = getScatterMetrics(board)
+    const safeGap = Math.max(12, Math.min(board.cellW, board.cellH) * 0.35)
+    return Math.max(board.width + metrics.gap, metrics.trayMinX - safeGap)
+}
+
 /**
  * 初始散落：拼块是独立组，打乱顺序后排到画框右侧的矩形槽位网格中。
  * 画框保持在左侧（世界原点），所有拼块都在画框右边，不再从四周环绕。
@@ -13,12 +41,8 @@ const TARGET_LAYOUT_ASPECT = 1.6
 export function createScatteredGroups(board: BoardGeometry, seed: number): PuzzleGroup[] {
     const rng = createRng((seed ^ SCATTER_SEED_SALT) >>> 0)
     const total = board.pieces.length
-    const maxPieceWidth = Math.max(...board.pieces.map((piece) => piece.bbox.width))
-    const maxPieceHeight = Math.max(...board.pieces.map((piece) => piece.bbox.height))
-    const gap = Math.max(4, Math.min(board.cellW, board.cellH) * 0.07)
-    const slotW = maxPieceWidth + gap
-    const slotH = maxPieceHeight + gap
-    const slots = rightSideSlots(board, total, slotW, slotH, gap)
+    const { gap, slotW, slotH, regionGap } = getScatterMetrics(board)
+    const slots = rightSideSlots(board, total, slotW, slotH, gap, regionGap)
 
     const shuffledSlots = shuffleInPlace(slots.slice(), rng)
     const pieceOrder = board.pieces.map((piece) => piece.id)
@@ -53,8 +77,8 @@ function rightSideSlots(
     slotW: number,
     slotH: number,
     gap: number,
+    regionGap: number,
 ): Rect[] {
-    const regionGap = Math.max(slotW, slotH) * 0.65
     // 在“行数 × 列数”的整数网格里选一种，让整个桌面（左画框 + 右侧拼块区）
     // 在常见宽屏桌面上能尽量大地完整显示；拼块区保持紧凑，不拉成长条。
     let bestRows = 1

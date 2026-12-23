@@ -10,7 +10,7 @@ import { newSeed } from '../jigsaw/random'
 import { MAX_SAVED_SESSIONS, newSessionId } from '../jigsaw/session'
 import { PuzzleScene, type SceneAction } from '../jigsaw/scene'
 import type { SavedSession } from '../jigsaw/storage'
-import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, Point, PuzzleFrame, Rect, SavedGroup } from '../jigsaw/types'
+import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, PaneViewports, Point, PuzzleFrame, Rect, SavedGroup } from '../jigsaw/types'
 import { useFeedback } from './useFeedback'
 import { useGameTimer } from './useGameTimer'
 import { usePuzzleImage } from './usePuzzleImage'
@@ -60,7 +60,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const complete = ref(false)
     const completion = ref<CompletionResult | null>(null)
     const minimapGeometry = shallowRef<MinimapGeometry | null>(null)
-    const minimapViewport = shallowRef<Rect | null>(null)
+    const paneViewports = shallowRef<PaneViewports | null>(null)
     const autoResolveOverlaps = ref(false)
     const frameRenameDialog = ref<{ frameId: number; name: string } | null>(null)
 
@@ -242,7 +242,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         active = runtime
         difficulty.value = launch.difficulty
         minimapGeometry.value = null
-        minimapViewport.value = null
+        paneViewports.value = null
         adoptImage(image, launch.targetCount)
         selectedGroupId.value = null
         complete.value = false
@@ -265,8 +265,8 @@ export function useJigsawGame(options: GameComposableOptions) {
                 onAction: (action) => {
                     handleSceneAction(action)
                 },
-                onViewportChange: (viewport) => {
-                    minimapViewport.value = viewport
+                onViewportChange: (viewports) => {
+                    paneViewports.value = viewports
                 },
                 onFrameRenameRequest: (frameId, name) => {
                     frameRenameDialog.value = { frameId, name }
@@ -364,7 +364,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     }
 
     function fitAllPieces(): void {
-        active?.scene?.fitAll()
+        active?.scene?.fitActivePane()
     }
 
     function handleSpreadOverlaps(): void {
@@ -584,7 +584,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         gameInfo.value = null
         selectedGroupId.value = null
         minimapGeometry.value = null
-        minimapViewport.value = null
+        paneViewports.value = null
         frameRenameDialog.value = null
         resetTimer()
         saveState.value = 'idle'
@@ -711,7 +711,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         confirmFrameRename,
         cancelFrameRename,
         minimapGeometry,
-        minimapViewport,
+        paneViewports,
         handleMinimapNavigate,
         zoomIn,
         zoomOut,

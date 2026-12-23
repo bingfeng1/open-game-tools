@@ -478,7 +478,7 @@ export class JigsawEngine {
      * 自动模式下的局部整理：只检查本次移动过的组；有碰撞的组各自挪到最近空白位置。
      * 未重叠的移动组和所有静止组保持不动。返回实际挪动的组 id。
      */
-    resolveMovedGroupsToNearestFree(movedGroupIds: number[]): number[] {
+    resolveMovedGroupsToNearestFree(movedGroupIds: number[], paneBoundaryX?: number): number[] {
         const relocated: number[] = []
         for (const groupId of movedGroupIds) {
             const group = this.getGroup(groupId)
@@ -491,7 +491,7 @@ export class JigsawEngine {
             if (!collides) {
                 continue
             }
-            if (this.relocateGroupToNearestFree(groupId)) {
+            if (this.relocateGroupToNearestFree(groupId, paneBoundaryX)) {
                 relocated.push(groupId)
             }
         }
@@ -505,8 +505,8 @@ export class JigsawEngine {
      * 自动开关开启时的一次性全量整理：每个重叠簇沿用保留最大/最上层的规则，
      * 其余仍重叠的组各自移动到最近的空白位置。
      */
-    resolveAllOverlapsToNearestFree(): number[] {
-        const toMoveIds = this.findOverlapMoveGroupIds(null)
+    resolveAllOverlapsToNearestFree(paneBoundaryX?: number, allowedGroupIds?: Set<number>): number[] {
+        const toMoveIds = this.findOverlapMoveGroupIds(allowedGroupIds ?? null)
         if (toMoveIds.size === 0) {
             return []
         }
@@ -521,7 +521,7 @@ export class JigsawEngine {
             if (!collides) {
                 continue
             }
-            if (this.relocateGroupToNearestFree(group.id)) {
+            if (this.relocateGroupToNearestFree(group.id, paneBoundaryX)) {
                 relocated.push(group.id)
             }
         }
@@ -918,7 +918,7 @@ export class JigsawEngine {
      * 把整个组移动到最近的、不与任何其他拼图视觉包围盒（含间距）相撞的位置。
      * 原本所属的分组框会自动扩到新位置；不会把组移进另一个原本不属于的分组框。
      */
-    private relocateGroupToNearestFree(groupId: number): boolean {
+    private relocateGroupToNearestFree(groupId: number, paneBoundaryX?: number): boolean {
         const group = this.getGroup(groupId)
         if (!group) {
             return false
@@ -929,6 +929,11 @@ export class JigsawEngine {
         }
         const shortCell = Math.min(this.board.cellW, this.board.cellH)
         const gap = Math.max(12, shortCell * 0.12)
+        const paneSide = paneBoundaryX === undefined
+            ? null
+            : bounds.x + bounds.width / 2 < paneBoundaryX
+              ? 'left'
+              : 'right'
         const padding = this.framePadding()
         const ownerFrames = this.frames.filter((frame) => this.frameContainsGroup(frame, group))
         const beforeMembers = new Map<number, Set<number>>()
@@ -946,6 +951,14 @@ export class JigsawEngine {
                 y: bounds.y + dy,
                 width: bounds.width,
                 height: bounds.height,
+            }
+            if (paneBoundaryX !== undefined) {
+                if (paneSide === 'left' && candidate.x + candidate.width > paneBoundaryX + 0.01) {
+                    return false
+                }
+                if (paneSide === 'right' && candidate.x < paneBoundaryX - 0.01) {
+                    return false
+                }
             }
             for (const obstacle of obstacles) {
                 if (rectsOverlap(candidate, obstacle)) {

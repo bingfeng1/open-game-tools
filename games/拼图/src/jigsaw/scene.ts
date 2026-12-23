@@ -1,16 +1,17 @@
 import Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
-import { PuzzleCamera } from './camera'
+import { PaneCamera } from './camera'
 import type { JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
-import type { DropOutcome, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect } from './types'
+import { getWorkspacePaneBoundaryX } from './scatter'
+import type { DropOutcome, PaneId, PaneViewports, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect } from './types'
 
 export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move'
 
 export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
     onAction: (action: SceneAction) => void
-    onViewportChange: (viewport: Rect) => void
+    onViewportChange: (viewports: PaneViewports) => void
     onFrameRenameRequest: (frameId: number, name: string) => void
     onFrameDeleteRequest: (frameId: number) => void
     onFrameSpreadRequest: (frameId: number) => void
@@ -19,6 +20,7 @@ export interface SceneCallbacks {
 interface FrameView {
     background: Konva.Rect
     title: Konva.Group
+    pane: PaneId
 }
 
 interface FrameDragState {
@@ -30,31 +32,75 @@ interface FrameDragState {
     memberGroupIds: number[]
     frameX: number
     frameY: number
+    pane: PaneId
+    dxMin: number
+    dxMax: number
     dx: number
     dy: number
 }
 
+interface PaneStage {
+    id: PaneId
+    clipPiece: Konva.Group
+    pieceCamera: Konva.Group
+    clipFrame: Konva.Group
+    frameCamera: Konva.Group
+    frameBackdrop: Konva.Group
+    camera: PaneCamera
+}
+
+interface GroupDragState {
+    groupId: number
+    sourcePane: PaneId
+    startWorld: Point
+    lastPointer: Point
+    lastPointerX: number
+    lastDirectionX: number
+}
+
 const FRAME_TITLE_HEIGHT = 26
+const PANE_IDS: readonly PaneId[] = ['left', 'right']
+
+function unions(a: Rect | null, b: Rect): Rect {
+    if (!a) {
+        return { ...b }
+    }
+    const x = Math.min(a.x, b.x)
+    const y = Math.min(a.y, b.y)
+    return {
+        x,
+        y,
+        width: Math.max(a.x + a.width, b.x + b.width) - x,
+        height: Math.max(a.y + a.height, b.y + b.height) - y,
+    }
+}
 
 /**
- * Konva 场景适配层：负责渲染、命中、拖拽生命周期、相机和选中/提示样式。
+ * Konva 场景适配层：负责渲染、命中、拖拽生命周期、双栏相机和选中/提示样式。
  * 分组、吸附、合并和进度全部由 JigsawEngine 决定，这里只做视图同步。
+ * 场景以“左拼图板 / 右待拼区”两栏显示同一个世界；每栏有独立相机，拼图按所在
+ * 世界区域只挂在对应栏的视口里，跨栏拖动时暂时提升到最上层预览层。
  */
 export class PuzzleScene {
     private readonly container: HTMLDivElement
     private readonly stage: Konva.Stage
     private readonly layer: Konva.Layer
+    private readonly frameLayer: Konva.Layer
+    private readonly dragLayer: Konva.Layer
+    private readonly dragCamera: Konva.Group
     private readonly boardFrame: Konva.Rect
     private readonly engine: JigsawEngine
     private readonly image: HTMLCanvasElement
     private readonly callbacks: SceneCallbacks
-    private readonly camera: PuzzleCamera
+    private readonly panes: Record<PaneId, PaneStage>
+    private readonly paneElements: Partial<Record<PaneId, HTMLElement>> = {}
+    private readonly paneRects: Record<PaneId, Rect>
+    private readonly paneBoundaryX: number
     private readonly groupViews = new Map<number, Konva.Group>()
     private readonly pieceNodes = new Map<number, Konva.Path>()
-    private readonly frameBackdrop: Konva.Group
-    private readonly frameLayer: Konva.Layer
     private readonly frameViews = new Map<number, FrameView>()
     private frameDrag: FrameDragState | null = null
+    private groupDrag: GroupDragState | null = null
     private readonly resizeObserver: ResizeObserver
     private readonly activeTweens: Konva.Tween[] = []
     private readonly useShapeCache: boolean
@@ -67,27 +113,62 @@ export class PuzzleScene {
     private hintGroupIds = new Set<number>()
     private hintTimer: number | undefined
     private panCleanup: (() => void) | null = null
+    private activePane: PaneId = 'left'
 
     constructor(container: HTMLDivElement, engine: JigsawEngine, image: HTMLCanvasElement, callbacks: SceneCallbacks) {
         this.container = container
         this.engine = engine
         this.image = image
         this.callbacks = callbacks
-        // 实测即使 6–32 片，带纹理/阴影的矢量路径在连续平移时也可能掉帧；
-        // 把每块预先栅格化成小位图，平移/缩放/拖动时只做贴图。
         this.useShapeCache = engine.total >= 6
         this.cachePixelRatio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+        this.paneBoundaryX = getWorkspacePaneBoundaryX(engine.board)
+        this.paneRects = {
+            left: { x: 0, y: 0, width: 1, height: 1 },
+            right: { x: 0, y: 0, width: 1, height: 1 },
+        }
+        this.measurePaneRects()
 
-        const board = engine.board
         this.stage = new Konva.Stage({
             container,
             width: Math.max(1, container.clientWidth),
             height: Math.max(1, container.clientHeight),
         })
-        this.camera = new PuzzleCamera(this.stage)
         this.layer = new Konva.Layer({ listening: true })
+        this.frameLayer = new Konva.Layer({ listening: true })
+        this.dragLayer = new Konva.Layer({ listening: false })
         this.stage.add(this.layer)
+        this.stage.add(this.frameLayer)
+        this.stage.add(this.dragLayer)
+        this.dragCamera = new Konva.Group()
+        this.dragLayer.add(this.dragCamera)
 
+        const makePane = (id: PaneId): PaneStage => {
+            const rect = this.paneRects[id]
+            const clip = { x: rect.x, y: rect.y, width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
+            const clipPiece = new Konva.Group({ clip: { ...clip } })
+            const pieceCamera = new Konva.Group()
+            clipPiece.add(pieceCamera)
+            this.layer.add(clipPiece)
+            const clipFrame = new Konva.Group({ clip: { ...clip } })
+            const frameCamera = new Konva.Group()
+            clipFrame.add(frameCamera)
+            this.frameLayer.add(clipFrame)
+            const frameBackdrop = new Konva.Group({ listening: false })
+            pieceCamera.add(frameBackdrop)
+            const camera = new PaneCamera(
+                [pieceCamera, frameCamera],
+                () => this.paneRects[id],
+                id === 'left' ? { maxVisibleX: this.paneBoundaryX } : { minVisibleX: this.paneBoundaryX },
+            )
+            return { id, clipPiece, pieceCamera, clipFrame, frameCamera, frameBackdrop, camera }
+        }
+        this.panes = {
+            left: makePane('left'),
+            right: makePane('right'),
+        }
+
+        const board = engine.board
         this.boardFrame = new Konva.Rect({
             x: 0,
             y: 0,
@@ -105,20 +186,16 @@ export class PuzzleScene {
             shadowOpacity: 0.32,
             shadowOffsetY: 8,
         })
-        this.layer.add(this.boardFrame)
-        this.frameBackdrop = new Konva.Group({ listening: false })
-        this.layer.add(this.frameBackdrop)
+        this.panes.left.pieceCamera.add(this.boardFrame)
 
         for (const group of engine.groups) {
             this.createGroupView(group)
         }
-
-        this.frameLayer = new Konva.Layer({ listening: true })
-        this.stage.add(this.frameLayer)
         this.syncFrames()
 
         this.stage.on('wheel', this.handleWheel)
         this.stage.on('mousedown', this.handleStageMouseDown)
+        this.stage.on('mousemove', this.handleStageMouseMove)
 
         this.resizeObserver = new ResizeObserver(() => {
             if (this.destroyed) {
@@ -132,16 +209,107 @@ export class PuzzleScene {
             })
         })
         this.resizeObserver.observe(container)
+        for (const id of PANE_IDS) {
+            const el = this.paneElements[id]
+            if (el) {
+                this.resizeObserver.observe(el)
+            }
+        }
 
         this.fitAll()
     }
 
-    /** 重新计算视图，使画框和所有拼图组都进入视野。 */
-    fitAll(): void {
-        if (!this.destroyed) {
-            this.camera.fit(this.engine.getBounds())
-            this.emitViewportChange()
+    private measurePaneRects(): void {
+        const root = this.container.getBoundingClientRect()
+        const paneSearchRoot = this.container.parentElement ?? document
+        for (const id of PANE_IDS) {
+            this.paneElements[id] = paneSearchRoot.querySelector<HTMLElement>(`[data-puzzle-pane="${id}"]`) ?? undefined
         }
+        for (const id of PANE_IDS) {
+            const rect = this.paneElements[id]?.getBoundingClientRect()
+            if (rect && rect.width > 0 && rect.height > 0) {
+                this.paneRects[id] = {
+                    x: rect.left - root.left,
+                    y: rect.top - root.top,
+                    width: rect.width,
+                    height: rect.height,
+                }
+            } else if (id === 'left') {
+                this.paneRects.left = { x: 0, y: 0, width: Math.max(1, root.width / 2), height: Math.max(1, root.height) }
+            } else {
+                this.paneRects.right = {
+                    x: root.width / 2,
+                    y: 0,
+                    width: Math.max(1, root.width / 2),
+                    height: Math.max(1, root.height),
+                }
+            }
+        }
+    }
+
+    private getGroupBounds(group: PuzzleGroup): Rect {
+        let minX = Infinity
+        let minY = Infinity
+        let maxX = -Infinity
+        let maxY = -Infinity
+        for (const placed of group.pieces) {
+            const piece = this.engine.board.pieces[placed.id]
+            if (!piece) {
+                continue
+            }
+            minX = Math.min(minX, piece.bbox.x + placed.x)
+            minY = Math.min(minY, piece.bbox.y + placed.y)
+            maxX = Math.max(maxX, piece.bbox.x + piece.bbox.width + placed.x)
+            maxY = Math.max(maxY, piece.bbox.y + piece.bbox.height + placed.y)
+        }
+        if (!Number.isFinite(minX)) {
+            return { x: 0, y: 0, width: 0, height: 0 }
+        }
+        return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+    }
+
+    private getPaneForGroup(group: PuzzleGroup): PaneId {
+        const bounds = this.getGroupBounds(group)
+        return bounds.x + bounds.width / 2 < this.paneBoundaryX ? 'left' : 'right'
+    }
+
+    private getPaneContentBounds(paneId: PaneId): Rect | null {
+        let bounds: Rect | null = paneId === 'left'
+            ? { x: 0, y: 0, width: this.engine.board.width, height: this.engine.board.height }
+            : null
+        for (const group of this.engine.groups) {
+            if (this.getPaneForGroup(group) !== paneId) {
+                continue
+            }
+            bounds = unions(bounds, this.getGroupBounds(group))
+        }
+        return bounds
+    }
+
+    /** 两栏分别重新适应到各自内容；新局、重新打散时使用。 */
+    fitAll(): void {
+        if (this.destroyed) {
+            return
+        }
+        for (const id of PANE_IDS) {
+            const bounds = this.getPaneContentBounds(id)
+            if (bounds) {
+                this.panes[id].camera.fit(bounds)
+            }
+        }
+        this.emitViewportChange()
+    }
+
+    /** 顶栏“适应当前栏”：只改变激活栏的相机，另一栏保持不动。 */
+    fitActivePane(): void {
+        if (this.destroyed) {
+            return
+        }
+        const bounds = this.getPaneContentBounds(this.activePane)
+        if (bounds) {
+            this.panes[this.activePane].camera.fit(bounds)
+        }
+        this.emitViewportChange()
     }
 
     /**
@@ -153,7 +321,12 @@ export class PuzzleScene {
             return null
         }
         const before = this.capturePlacementSnapshot()
-        return this.finishSpread(this.engine.spreadOverlappingGroups(), before)
+        const allowed = new Set(
+            this.engine.groups
+                .filter((group) => this.getPaneForGroup(group) === this.activePane)
+                .map((group) => group.id),
+        )
+        return this.finishSpread(this.engine.resolveAllOverlapsToNearestFree(this.paneBoundaryX, allowed), before)
     }
 
     /** 只整理指定命名分组内部的成员；框外拼图不参与，也不影响其他框。 */
@@ -179,7 +352,7 @@ export class PuzzleScene {
         }
         this.autoResolveOverlaps = true
         const before = this.capturePlacementSnapshot()
-        const movedGroupIds = this.engine.resolveAllOverlapsToNearestFree()
+        const movedGroupIds = this.engine.resolveAllOverlapsToNearestFree(this.paneBoundaryX)
         if (movedGroupIds.length === 0) {
             return 0
         }
@@ -215,7 +388,7 @@ export class PuzzleScene {
             }
         }
         this.syncFrames()
-        this.fitAll()
+        this.fitActivePane()
         if (!this.animateGroupChanges(movedGroupIds, before, () => this.callbacks.onAction('spread'))) {
             this.callbacks.onAction('spread')
         }
@@ -306,7 +479,7 @@ export class PuzzleScene {
             return
         }
         const before = this.capturePlacementSnapshot()
-        const relocatedGroupIds = this.engine.resolveMovedGroupsToNearestFree(movedGroupIds)
+        const relocatedGroupIds = this.engine.resolveMovedGroupsToNearestFree(movedGroupIds, this.paneBoundaryX)
         if (relocatedGroupIds.length === 0) {
             this.callbacks.onAction(action)
             return
@@ -330,16 +503,26 @@ export class PuzzleScene {
         if (this.busy || this.destroyed) {
             return
         }
-        this.camera.zoomBy(factor)
+        this.panes[this.activePane].camera.zoomBy(factor)
         this.emitViewportChange()
     }
 
-    /** 小地图导航：保持当前缩放，把指定世界坐标移到视野中心。 */
+    /** 小地图导航：保持当前缩放，根据世界坐标所在区域移动对应栏并把该栏设为激活栏。 */
     centerOnWorld(point: Point): void {
         if (this.busy || this.destroyed || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
             return
         }
-        this.camera.centerOn(point)
+        const paneId: PaneId = point.x < this.paneBoundaryX ? 'left' : 'right'
+        this.activePane = paneId
+        this.panes[paneId].camera.centerOn(point)
+        this.emitViewportChange()
+    }
+
+    private setActivePane(paneId: PaneId): void {
+        if (this.activePane === paneId) {
+            return
+        }
+        this.activePane = paneId
         this.emitViewportChange()
     }
 
@@ -348,12 +531,10 @@ export class PuzzleScene {
             return
         }
         this.updateFrameChromeScale()
-        const scale = this.stage.scaleX() || 1
         this.callbacks.onViewportChange({
-            x: -this.stage.x() / scale,
-            y: -this.stage.y() / scale,
-            width: this.stage.width() / scale,
-            height: this.stage.height() / scale,
+            left: { viewport: this.panes.left.camera.worldRect(), screen: { ...this.paneRects.left } },
+            right: { viewport: this.panes.right.camera.worldRect(), screen: { ...this.paneRects.right } },
+            active: this.activePane,
         })
     }
 
@@ -377,6 +558,8 @@ export class PuzzleScene {
     }
 
     private createFrameView(frame: PuzzleFrame): void {
+        const paneId: PaneId = frame.x + frame.width / 2 < this.paneBoundaryX ? 'left' : 'right'
+        const pane = this.panes[paneId]
         const background = new Konva.Rect({
             x: frame.x,
             y: frame.y,
@@ -392,7 +575,7 @@ export class PuzzleScene {
             listening: false,
             perfectDrawEnabled: false,
         })
-        this.frameBackdrop.add(background)
+        pane.frameBackdrop.add(background)
 
         const title = new Konva.Group({ draggable: true, dragDistance: 2 })
         const measure = new Konva.Text({
@@ -467,6 +650,7 @@ export class PuzzleScene {
             if (this.busy || this.destroyed) {
                 return
             }
+            this.setActivePane(paneId)
             this.callbacks.onFrameSpreadRequest(frame.id)
         })
         action.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
@@ -510,10 +694,11 @@ export class PuzzleScene {
         title.add(label)
         title.add(action)
         title.add(close)
-        this.frameLayer.add(title)
+        pane.frameCamera.add(title)
 
-        const view: FrameView = { background, title }
+        const view: FrameView = { background, title, pane: paneId }
         this.frameViews.set(frame.id, view)
+        title.on('mousedown', () => this.setActivePane(paneId))
         title.on('dragstart', () => this.handleFrameDragStart(frame.id, view))
         title.on('dragmove', () => this.handleFrameDragMove(frame.id, view))
         title.on('dragend', () => this.handleFrameDragEnd(frame.id))
@@ -527,13 +712,12 @@ export class PuzzleScene {
     }
 
     private updateFrameChromeScale(): void {
-        const stageScale = this.stage.scaleX() || 1
-        const inverse = 1 / stageScale
         for (const [frameId, view] of this.frameViews) {
             const frame = this.engine.getFrame(frameId)
             if (!frame) {
                 continue
             }
+            const inverse = 1 / (this.panes[view.pane].camera.scale() || 1)
             view.title.scale({ x: inverse, y: inverse })
             view.title.position({
                 x: frame.x + 8 * inverse,
@@ -553,6 +737,7 @@ export class PuzzleScene {
             view.background.setAttrs({ x: frame.x, y: frame.y, width: frame.width, height: frame.height })
         }
         this.updateFrameChromeScale()
+        this.syncAllGroupPanes()
         this.layer.batchDraw()
         this.frameLayer.batchDraw()
     }
@@ -565,15 +750,30 @@ export class PuzzleScene {
         }
         this.busy = true
         this.clearHint()
+        this.setActivePane(view.pane)
+        const memberGroupIds = this.engine.getFrameMemberGroupIds(frameId)
+        let contentLeft = frame.x
+        let contentRight = frame.x + frame.width
+        for (const groupId of memberGroupIds) {
+            const group = this.engine.getGroup(groupId)
+            if (group) {
+                const bounds = this.getGroupBounds(group)
+                contentLeft = Math.min(contentLeft, bounds.x)
+                contentRight = Math.max(contentRight, bounds.x + bounds.width)
+            }
+        }
         this.frameDrag = {
             frameId,
             startX: view.title.x(),
             startY: view.title.y(),
             title: view.title,
             background: view.background,
-            memberGroupIds: this.engine.getFrameMemberGroupIds(frameId),
+            memberGroupIds,
             frameX: frame.x,
             frameY: frame.y,
+            pane: view.pane,
+            dxMin: view.pane === 'right' ? this.paneBoundaryX - contentLeft : -Infinity,
+            dxMax: view.pane === 'left' ? this.paneBoundaryX - contentRight : Infinity,
             dx: 0,
             dy: 0,
         }
@@ -585,8 +785,10 @@ export class PuzzleScene {
         if (!drag || drag.frameId !== frameId) {
             return
         }
-        const dx = view.title.x() - drag.startX
+        const rawDx = view.title.x() - drag.startX
+        const dx = Math.min(drag.dxMax, Math.max(drag.dxMin, rawDx))
         const dy = view.title.y() - drag.startY
+        view.title.position({ x: drag.startX + dx, y: drag.startY + dy })
         drag.dx = dx
         drag.dy = dy
         drag.background.position({ x: drag.frameX + dx, y: drag.frameY + dy })
@@ -681,27 +883,109 @@ export class PuzzleScene {
 
         node.on('mousedown', (event: KonvaEventObject<MouseEvent>) => {
             event.cancelBubble = true
+            this.setActivePane(this.getPaneForGroup(group))
             this.selectAndRaiseGroup(group.id)
         })
-        node.on('dragstart', () => {
+        node.on('dragstart', (event: KonvaEventObject<MouseEvent>) => {
             if (this.busy) {
                 node.stopDrag()
                 return
             }
             this.clearHint()
             this.callbacks.onAction('drag-start')
+            this.beginGroupDrag(group.id, event)
         })
-        node.on('dragend', () => {
-            this.handleGroupDrop(group.id, node)
+        node.on('dragmove', (event: KonvaEventObject<MouseEvent>) => {
+            this.recordGroupDrag(event)
+        })
+        node.on('dragend', (event: KonvaEventObject<MouseEvent>) => {
+            this.handleGroupDrop(group.id, node, event)
         })
         node.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
             event.cancelBubble = true
             this.handleGroupDoubleClick(event)
         })
 
-        this.layer.add(node)
+        this.panes[this.getPaneForGroup(group)].pieceCamera.add(node)
         this.groupViews.set(group.id, node)
         this.refreshGroupStyle(group.id)
+    }
+
+    private syncGroupPane(groupId: number): void {
+        const group = this.engine.getGroup(groupId)
+        const view = this.groupViews.get(groupId)
+        if (!group || !view) {
+            return
+        }
+        const parent = view.getParent()
+        if (parent !== this.panes.left.pieceCamera && parent !== this.panes.right.pieceCamera) {
+            return
+        }
+        const target = this.panes[this.getPaneForGroup(group)].pieceCamera
+        if (parent !== target) {
+            view.moveTo(target)
+            view.position({ x: 0, y: 0 })
+        }
+    }
+
+    private syncAllGroupPanes(): void {
+        for (const group of this.engine.groups) {
+            this.syncGroupPane(group.id)
+        }
+    }
+
+    private stagePointerFromEvent(event: { clientX: number; clientY: number }): Point {
+        const rect = this.container.getBoundingClientRect()
+        return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+    }
+
+    private paneAtStagePoint(point: Point): PaneId | null {
+        for (const id of PANE_IDS) {
+            const rect = this.paneRects[id]
+            if (point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height) {
+                return id
+            }
+        }
+        return null
+    }
+
+    private beginGroupDrag(groupId: number, event: KonvaEventObject<MouseEvent>): void {
+        const group = this.engine.getGroup(groupId)
+        const view = this.groupViews.get(groupId)
+        if (!group || !view) {
+            return
+        }
+        const sourcePane = this.getPaneForGroup(group)
+        const pointer = this.stagePointerFromEvent(event.evt)
+        const sourceCamera = this.panes[sourcePane].camera
+        this.activePane = sourcePane
+        sourceCamera.copyTransformTo(this.dragCamera)
+        view.moveTo(this.dragCamera)
+        this.dragLayer.batchDraw()
+        this.layer.batchDraw()
+        this.groupDrag = {
+            groupId,
+            sourcePane,
+            startWorld: sourceCamera.toWorld(pointer),
+            lastPointer: pointer,
+            lastPointerX: pointer.x,
+            lastDirectionX: 0,
+        }
+        this.emitViewportChange()
+    }
+
+    private recordGroupDrag(event: KonvaEventObject<MouseEvent>): void {
+        const drag = this.groupDrag
+        if (!drag) {
+            return
+        }
+        const pointer = this.stagePointerFromEvent(event.evt)
+        const dx = pointer.x - drag.lastPointerX
+        if (Math.abs(dx) > 0.5) {
+            drag.lastDirectionX = dx
+        }
+        drag.lastPointer = pointer
+        drag.lastPointerX = pointer.x
     }
 
     private createPieceShape(placed: PlacedPiece): Konva.Path {
@@ -739,6 +1023,7 @@ export class PuzzleScene {
         this.engine.bringToTop(groupId)
         const view = this.groupViews.get(groupId)
         view?.moveToTop()
+        this.setActivePane(this.getPaneForGroup(this.engine.getGroup(groupId)!))
         this.setSelectedGroup(groupId)
     }
 
@@ -786,17 +1071,60 @@ export class PuzzleScene {
         }
     }
 
-    private handleGroupDrop(groupId: number, node: Konva.Group): void {
+    private handleGroupDrop(groupId: number, node: Konva.Group, event: KonvaEventObject<MouseEvent>): void {
         if (this.destroyed || this.busy) {
             return
         }
-        const dragX = node.x()
-        const dragY = node.y()
-        if (!Number.isFinite(dragX) || !Number.isFinite(dragY)) {
+        const group = this.engine.getGroup(groupId)
+        const drag = this.groupDrag
+        this.groupDrag = null
+        if (!group || !drag) {
             return
         }
+        const pointer = event.evt ? this.stagePointerFromEvent(event.evt) : drag.lastPointer
+        const rootWidth = this.container.clientWidth
+        const rootHeight = this.container.clientHeight
+        if (pointer.x < 0 || pointer.y < 0 || pointer.x > rootWidth || pointer.y > rootHeight) {
+            this.cancelGroupDrag(groupId, node, drag.sourcePane)
+            return
+        }
+        const baseBounds = this.getGroupBounds(group)
+        const currentCenterX = baseBounds.x + baseBounds.width / 2 + node.x()
+        let targetPane = this.paneAtStagePoint(pointer)
+        if (!targetPane) {
+            // 落在分隔条上：按整组多数/中心归栏；恰好压线时跟随最后的横向拖动方向，
+            // 没有明确方向时回到来源栏，而不是取消或留在线上。
+            if (currentCenterX < this.paneBoundaryX - 0.01) {
+                targetPane = 'left'
+            } else if (currentCenterX > this.paneBoundaryX + 0.01) {
+                targetPane = 'right'
+            } else if (Math.abs(drag.lastDirectionX) > 0.5) {
+                targetPane = drag.lastDirectionX < 0 ? 'left' : 'right'
+            } else {
+                targetPane = drag.sourcePane
+            }
+        }
+        const targetCamera = this.panes[targetPane].camera
+        const targetPointer = targetCamera.toWorld(pointer)
+        let dragX = targetPointer.x - drag.startWorld.x
+        let dragY = targetPointer.y - drag.startWorld.y
+        // 整组包围盒必须完整落在目标栏内；压线时自动做最小水平位移把它推进正确区域。
+        if (targetPane === 'left' && baseBounds.x + baseBounds.width + dragX > this.paneBoundaryX) {
+            dragX -= baseBounds.x + baseBounds.width + dragX - this.paneBoundaryX
+        } else if (targetPane === 'right' && baseBounds.x + dragX < this.paneBoundaryX) {
+            dragX += this.paneBoundaryX - (baseBounds.x + dragX)
+        }
+        const targetView = this.panes[targetPane]
+        if (node.getParent() !== targetView.pieceCamera) {
+            node.moveTo(targetView.pieceCamera)
+        }
+        node.position({ x: dragX, y: dragY })
+        this.setActivePane(targetPane)
+        this.layer.batchDraw()
+        this.dragLayer.batchDraw()
+
         this.engine.registerMove()
-        const tolerance = this.snapToleranceWorld()
+        const tolerance = this.snapToleranceWorld(targetPane)
         const candidate = this.engine.planSnap(groupId, dragX, dragY, tolerance)
         if (!candidate) {
             this.engine.applyDrop(groupId, dragX, dragY, null)
@@ -807,11 +1135,23 @@ export class PuzzleScene {
         this.animateSnapDrop(groupId, node, dragX, dragY, candidate)
     }
 
-    private snapToleranceWorld(): number {
+    private cancelGroupDrag(groupId: number, node: Konva.Group, sourcePane: PaneId): void {
+        const group = this.engine.getGroup(groupId)
+        node.moveTo(this.panes[sourcePane].pieceCamera)
+        node.position({ x: 0, y: 0 })
+        if (group) {
+            this.applyPlacementsToShapes(group)
+        }
+        this.layer.batchDraw()
+        this.dragLayer.batchDraw()
+    }
+
+    private snapToleranceWorld(paneId: PaneId): number {
         const board = this.engine.board
         const shortCell = Math.min(board.cellW, board.cellH)
-        const screenPx = Math.min(16, Math.max(8, shortCell * this.stage.scaleX() * 0.22))
-        return Math.min(screenPx / this.stage.scaleX(), shortCell * 0.25)
+        const scale = this.panes[paneId].camera.scale()
+        const screenPx = Math.min(16, Math.max(8, shortCell * scale * 0.22))
+        return Math.min(screenPx / scale, shortCell * 0.25)
     }
 
     private animateSnapDrop(
@@ -856,6 +1196,7 @@ export class PuzzleScene {
         if (group) {
             this.applyPlacementsToShapes(group)
         }
+        this.syncGroupPane(groupId)
         this.refreshFrameGeometry()
     }
 
@@ -882,6 +1223,7 @@ export class PuzzleScene {
         }
         survivorView.setAttrs({ x: 0, y: 0, draggable: true })
         survivorView.moveToTop()
+        this.syncGroupPane(outcome.survivorId)
         this.refreshGroupStyle(outcome.survivorId)
         this.refreshFrameGeometry()
     }
@@ -925,6 +1267,20 @@ export class PuzzleScene {
         this.callbacks.onAction('detach')
     }
 
+    private readonly handleStageMouseMove = (): void => {
+        if (this.destroyed) {
+            return
+        }
+        const pointer = this.stage.getPointerPosition()
+        if (!pointer) {
+            return
+        }
+        const pane = this.paneAtStagePoint(pointer)
+        if (pane) {
+            this.setActivePane(pane)
+        }
+    }
+
     private readonly handleWheel = (event: KonvaEventObject<WheelEvent>): void => {
         event.evt.preventDefault()
         if (this.busy || this.destroyed) {
@@ -934,8 +1290,13 @@ export class PuzzleScene {
         if (!pointer) {
             return
         }
+        const paneId = this.paneAtStagePoint(pointer)
+        if (!paneId) {
+            return
+        }
+        this.activePane = paneId
         const factor = event.evt.deltaY > 0 ? 1 / 1.1 : 1.1
-        this.camera.zoomAt(pointer, factor)
+        this.panes[paneId].camera.zoomAt(pointer, factor)
         this.emitViewportChange()
     }
 
@@ -946,27 +1307,34 @@ export class PuzzleScene {
         if (event.evt.button !== 0 || event.target !== this.stage) {
             return
         }
+        const pointer = this.stage.getPointerPosition()
+        if (!pointer) {
+            return
+        }
+        const paneId = this.paneAtStagePoint(pointer)
+        if (!paneId) {
+            return
+        }
+        this.activePane = paneId
         this.setSelectedGroup(null)
-        this.beginPan(event.evt)
+        this.beginPan(event.evt, paneId)
     }
 
-    private beginPan(startEvent: MouseEvent): void {
+    private beginPan(startEvent: MouseEvent, paneId: PaneId): void {
         this.panCleanup?.()
-        const startX = startEvent.clientX
-        const startY = startEvent.clientY
-        const stageX = this.stage.x()
-        const stageY = this.stage.y()
+        let lastX = startEvent.clientX
+        let lastY = startEvent.clientY
         this.container.classList.add('is-panning')
 
         const onMove = (event: MouseEvent): void => {
             if (this.destroyed) {
                 return
             }
-            this.stage.position({
-                x: stageX + event.clientX - startX,
-                y: stageY + event.clientY - startY,
-            })
-            this.stage.batchDraw()
+            const dx = event.clientX - lastX
+            const dy = event.clientY - lastY
+            lastX = event.clientX
+            lastY = event.clientY
+            this.panes[paneId].camera.panByScreen(dx, dy)
             this.emitViewportChange()
         }
         const onUp = (): void => {
@@ -985,13 +1353,29 @@ export class PuzzleScene {
     }
 
     private resizeStage(): void {
+        const oldCenters: Record<PaneId, Point> = {
+            left: { x: 0, y: 0 },
+            right: { x: 0, y: 0 },
+        }
+        for (const id of PANE_IDS) {
+            const world = this.panes[id].camera.worldRect()
+            oldCenters[id] = { x: world.x + world.width / 2, y: world.y + world.height / 2 }
+        }
         const width = Math.max(1, this.container.clientWidth)
         const height = Math.max(1, this.container.clientHeight)
-        if (width === this.stage.width() && height === this.stage.height()) {
-            return
+        this.measurePaneRects()
+        if (width !== this.stage.width() || height !== this.stage.height()) {
+            this.stage.size({ width, height })
         }
-        this.stage.size({ width, height })
-        this.fitAll()
+        for (const id of PANE_IDS) {
+            const pane = this.panes[id]
+            const rect = this.paneRects[id]
+            const clip = { x: rect.x, y: rect.y, width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
+            pane.clipPiece.setAttrs({ clip: { ...clip } })
+            pane.clipFrame.setAttrs({ clip: { ...clip } })
+            pane.camera.centerOn(oldCenters[id])
+        }
+        this.emitViewportChange()
     }
 
 }
