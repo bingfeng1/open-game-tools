@@ -5,7 +5,7 @@ import type { JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
 import type { DropOutcome, PlacedPiece, PuzzleGroup } from './types'
 
-export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach'
+export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread'
 
 export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
@@ -100,6 +100,33 @@ export class PuzzleScene {
         if (!this.destroyed) {
             this.camera.fit(this.engine.getBounds())
         }
+    }
+
+    /**
+     * 把互相压住的拼图组移到右侧空位，再重新适配视野。
+     * 返回移动的组数；没有重叠返回 0；吸附动画/场景销毁期间返回 null。
+     */
+    spreadOverlaps(): number | null {
+        if (this.busy || this.destroyed) {
+            return null
+        }
+        const movedGroupIds = this.engine.spreadOverlappingGroups()
+        if (movedGroupIds.length === 0) {
+            return 0
+        }
+        this.clearHint()
+        for (const groupId of movedGroupIds) {
+            const group = this.engine.getGroup(groupId)
+            const view = this.groupViews.get(groupId)
+            if (group && view) {
+                view.position({ x: 0, y: 0 })
+                this.applyPlacementsToShapes(group)
+            }
+        }
+        this.layer.batchDraw()
+        this.fitAll()
+        this.callbacks.onAction('spread')
+        return movedGroupIds.length
     }
 
     zoomBy(factor: number): void {

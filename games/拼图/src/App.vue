@@ -38,6 +38,7 @@ const {
     handleReplay,
     handleFinishToNewImage,
     handleHint,
+    handleSpreadOverlaps,
     zoomIn,
     zoomOut,
     fitAllPieces,
@@ -80,6 +81,7 @@ const {
             :save-state="saveState"
             @back="handleBackToSetup"
             @hint="handleHint"
+            @spread-overlaps="handleSpreadOverlaps"
             @reshuffle="handleReshuffle"
             @zoom-in="zoomIn"
             @zoom-out="zoomOut"

@@ -340,6 +340,22 @@ export function useJigsawGame(options: GameComposableOptions) {
         active?.scene?.fitAll()
     }
 
+    function handleSpreadOverlaps(): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        const moved = runtime.scene.spreadOverlaps()
+        if (moved === null) {
+            return
+        }
+        if (moved === 0) {
+            showToast('没有重叠的拼图')
+            return
+        }
+        showToast(`已将 ${moved} 组重叠的拼图移到右侧空位`)
+    }
+
     function handleReshuffle(): void {
         const runtime = active
         if (!runtime || complete.value) {
@@ -539,6 +555,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleReplay,
         handleFinishToNewImage,
         handleHint,
+        handleSpreadOverlaps,
         zoomIn,
         zoomOut,
         fitAllPieces,

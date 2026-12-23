@@ -324,3 +324,14 @@
     margin: 0 2px;
     background: rgba(100, 74, 43, 0.17);
 }
+
+.tool-button--spread {
+    border-color: rgba(166, 90, 45, 0.2);
+    color: var(--accent-dark);
+    background: rgba(255, 249, 240, 0.66);
+}
+
+.tool-button--spread:hover {
+    border-color: rgba(166, 90, 45, 0.42);
+    background: rgba(255, 249, 240, 0.98);
+}

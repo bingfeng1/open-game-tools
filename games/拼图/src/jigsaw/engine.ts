@@ -264,6 +264,173 @@ export class JigsawEngine {
         return null
     }
 
+    /**
+     * 移出互相压住的拼图组。用拼块的原始单元格矩形判断重叠（不把相邻凸耳误判为重叠）。
+     * 每个重叠连通块保留成员最多的一组（同片数时保留上层组），其余组保持内部布局，
+     * 移到所有现有范围右侧的空位。返回被移动的组 id；没有重叠时返回空数组。
+     */
+    spreadOverlappingGroups(): number[] {
+        const { cellW, cellH } = this.board
+        const adjacency = new Map<number, Set<number>>()
+        for (const group of this.groups) {
+            adjacency.set(group.id, new Set())
+        }
+        for (let i = 0; i < this.groups.length; i += 1) {
+            const a = this.groups[i]
+            if (!a) {
+                continue
+            }
+            for (let j = i + 1; j < this.groups.length; j += 1) {
+                const b = this.groups[j]
+                if (!b || !this.groupsOverlapByCells(a, b)) {
+                    continue
+                }
+                adjacency.get(a.id)?.add(b.id)
+                adjacency.get(b.id)?.add(a.id)
+            }
+        }
+
+        const visited = new Set<number>()
+        const toMoveIds = new Set<number>()
+        for (const group of this.groups) {
+            if (visited.has(group.id)) {
+                continue
+            }
+            visited.add(group.id)
+            const neighbors = adjacency.get(group.id)
+            if (!neighbors || neighbors.size === 0) {
+                continue
+            }
+            const stack = [group.id]
+            const componentIds: number[] = []
+            while (stack.length > 0) {
+                const id = stack.pop()
+                if (id === undefined) {
+                    continue
+                }
+                componentIds.push(id)
+                for (const nextId of adjacency.get(id) ?? []) {
+                    if (!visited.has(nextId)) {
+                        visited.add(nextId)
+                        stack.push(nextId)
+                    }
+                }
+            }
+            const component = new Set(componentIds)
+            let keeper: PuzzleGroup | null = null
+            // 按 groups 顺序遍历；同片数时后面的组在上层，所以用 >= 保留上层组。
+            for (const candidate of this.groups) {
+                if (component.has(candidate.id) && (!keeper || candidate.pieces.length >= keeper.pieces.length)) {
+                    keeper = candidate
+                }
+            }
+            if (!keeper) {
+                continue
+            }
+            for (const id of componentIds) {
+                if (id !== keeper.id) {
+                    toMoveIds.add(id)
+                }
+            }
+        }
+        if (toMoveIds.size === 0) {
+            return []
+        }
+
+        const toMove = this.groups.filter((group) => toMoveIds.has(group.id))
+        const before = toMove.map((group) => ({ group, bounds: this.getGroupBounds(group) }))
+        let maxRight = this.board.width
+        let minTop = 0
+        let widest = 0
+        for (const group of this.groups) {
+            const bounds = this.getGroupBounds(group)
+            maxRight = Math.max(maxRight, bounds.x + bounds.width)
+            minTop = Math.min(minTop, bounds.y)
+        }
+        for (const item of before) {
+            widest = Math.max(widest, item.bounds.width)
+        }
+
+        const shortCell = Math.min(cellW, cellH)
+        const gap = Math.max(12, shortCell * 0.12)
+        const laneWidth = Math.max(widest, this.board.width * 0.55, shortCell * 3)
+        const startX = maxRight + gap * 2
+        let cursorX = startX
+        let cursorY = minTop
+        let rowHeight = 0
+        const arranged = before.slice().sort((a, b) => b.bounds.height - a.bounds.height || a.bounds.x - b.bounds.x)
+        const movedIds: number[] = []
+        for (const item of arranged) {
+            const { group, bounds } = item
+            if (cursorX > startX && cursorX + bounds.width > startX + laneWidth) {
+                cursorX = startX
+                cursorY += rowHeight + gap
+                rowHeight = 0
+            }
+            const dx = cursorX - bounds.x
+            const dy = cursorY - bounds.y
+            for (const piece of group.pieces) {
+                piece.x += dx
+                piece.y += dy
+            }
+            movedIds.push(group.id)
+            cursorX += bounds.width + gap
+            rowHeight = Math.max(rowHeight, bounds.height)
+        }
+        return movedIds
+    }
+
+    private getGroupBounds(group: PuzzleGroup): Rect {
+        let minX = Number.POSITIVE_INFINITY
+        let minY = Number.POSITIVE_INFINITY
+        let maxX = Number.NEGATIVE_INFINITY
+        let maxY = Number.NEGATIVE_INFINITY
+        for (const placed of group.pieces) {
+            const piece = this.board.pieces[placed.id]
+            if (!piece) {
+                continue
+            }
+            minX = Math.min(minX, piece.bbox.x + placed.x)
+            minY = Math.min(minY, piece.bbox.y + placed.y)
+            maxX = Math.max(maxX, piece.bbox.x + piece.bbox.width + placed.x)
+            maxY = Math.max(maxY, piece.bbox.y + piece.bbox.height + placed.y)
+        }
+        if (!Number.isFinite(minX)) {
+            return { x: 0, y: 0, width: 0, height: 0 }
+        }
+        return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
+    }
+
+    private groupsOverlapByCells(a: PuzzleGroup, b: PuzzleGroup): boolean {
+        const { cellW, cellH } = this.board
+        const epsilon = Math.min(cellW, cellH) * 0.008
+        for (const placedA of a.pieces) {
+            const pieceA = this.board.pieces[placedA.id]
+            if (!pieceA) {
+                continue
+            }
+            const ax = pieceA.col * cellW + placedA.x
+            const ay = pieceA.row * cellH + placedA.y
+            for (const placedB of b.pieces) {
+                const pieceB = this.board.pieces[placedB.id]
+                if (!pieceB) {
+                    continue
+                }
+                const bx = pieceB.col * cellW + placedB.x
+                const by = pieceB.row * cellH + placedB.y
+                const overlapW = Math.min(ax + cellW, bx + cellW) - Math.max(ax, bx)
+                if (overlapW <= epsilon) {
+                    continue
+                }
+                const overlapH = Math.min(ay + cellH, by + cellH) - Math.max(ay, by)
+                if (overlapH > epsilon) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     getBounds(): Rect {
         let minX = 0
         let minY = 0

@@ -19,6 +19,7 @@ const emit = defineEmits<{
     'zoom-in': []
     'zoom-out': []
     'fit-all': []
+    'spread-overlaps': []
 }>()
 
 const canvasHost = ref<HTMLDivElement | null>(null)
@@ -85,6 +86,16 @@ defineExpose({ getCanvasHost })
                         <button class="tool-button" type="button" title="提示一对相邻拼块" aria-label="提示一对相邻拼块" @click="emit('hint')">
                             <svg class="icon"><use href="#i-bulb" /></svg>
                             <span>提示</span>
+                        </button>
+                        <button
+                            class="tool-button tool-button--spread"
+                            type="button"
+                            title="把重叠压住的拼图移到空位"
+                            aria-label="移出重叠"
+                            @click="emit('spread-overlaps')"
+                        >
+                            <svg class="icon"><use href="#i-unstack" /></svg>
+                            <span>移出重叠</span>
                         </button>
                         <button class="tool-button" type="button" title="查看完整原图" aria-label="查看完整原图" @click="showOriginal = true">
                             <svg class="icon"><use href="#i-eye" /></svg>
