@@ -87,6 +87,10 @@ open-game-tools/
 - 在 Windows + PowerShell 下，把中文路径传给 `Rename-Item` / cmdlet 经常报"拒绝访问"（文件句柄被 IDE / 语言服务器持有）。绕路：把内容复制到新路径再删除旧路径 —— 不要反复重试 `Rename-Item`。
 - CRLF 行尾被接受（Vite 会打 warning，但不阻塞）。不要为"修复"行尾引入工具。
 
+## 拼图子项目
+
+- 拼图的长期模块地图、关键不变量（双栏世界边界、16px 相机边距、拖动生命周期、位图缓存、存档格式）和常见改动入口记录在 [games/拼图/README.md](games/拼图/README.md)。继续开发拼图前先读它，再读 `docs/superpowers/specs/2026-12-22-jigsaw-design.md` 的对应规则。
+
 ## 出错时先看哪里
 
 1. 根 `package.json` + `pnpm-workspace.yaml` —— 脚本与 workspace 的真相。

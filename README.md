@@ -7,7 +7,7 @@
 | 项目 | 说明 | 产物 |
 | --- | --- | --- |
 | 恶魔轮盘 | 《Buckshot Roulette》弹夹记忆辅助工具：记录实弹/空弹数量、已发射子弹和剩余弹夹标记 | [result/恶魔轮盘/index.html](result/恶魔轮盘/index.html) |
-| 拼图 | 上传图片或选择预设，按比例裁成带真实咬合轮廓的拼块；简单 / 困难双难度、自由拖拽、双击拆片、方形化移出重叠、命名分组、小地图导航和多局自动暂存 | `result/拼图/index.html` |
+| 拼图 | 上传图片/预设/粘贴截图，按比例裁成带真实咬合轮廓的拼块；简单 / 困难双难度、左右独立视口、自由拖拽、双击拆片、移出重叠、自动整理、命名分组、小地图导航和多局自动暂存 | `result/拼图/index.html` |
 
 ## 开发
 
@@ -33,5 +33,6 @@ pnpm run build:all
 games/<project>/                 # 各项目的源码，每个都是独立的 workspace 包
 result/<中文展示名>/index.html    # 单文件构建产物（committed）
 docs/superpowers/                # 设计 spec 与实现 plan
+games/拼图/README.md              # 拼图模块地图、关键不变量与改动指南（后续开发先看）
 vite.config.base.ts              # 共享的 Vite 配置工厂
 ```
