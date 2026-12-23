@@ -73,9 +73,9 @@ export class PuzzleScene {
         this.engine = engine
         this.image = image
         this.callbacks = callbacks
-        // 拼块多时每帧重绘 300 条曲线路径很容易成为瓶颈；把每块预先栅格化成小位图，
-        // 平移/缩放/拖动时只做贴图。少量拼块仍保留矢量，保持最大缩放下的清晰度。
-        this.useShapeCache = engine.total >= 80
+        // 实测即使 6–32 片，带纹理/阴影的矢量路径在连续平移时也可能掉帧；
+        // 把每块预先栅格化成小位图，平移/缩放/拖动时只做贴图。
+        this.useShapeCache = engine.total >= 6
         this.cachePixelRatio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
 
         const board = engine.board
