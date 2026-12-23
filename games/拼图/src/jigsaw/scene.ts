@@ -159,6 +159,7 @@ export class PuzzleScene {
             const camera = new PaneCamera(
                 [pieceCamera, frameCamera],
                 () => this.paneRects[id],
+                () => (this.panes ? this.getPaneContentBounds(id) : null),
                 id === 'left' ? { maxVisibleX: this.paneBoundaryX } : { minVisibleX: this.paneBoundaryX },
             )
             return { id, clipPiece, pieceCamera, clipFrame, frameCamera, frameBackdrop, camera }

@@ -19,8 +19,14 @@ export class PaneCamera {
     constructor(
         private readonly nodes: readonly Konva.Group[],
         private readonly viewport: () => Rect,
+        private readonly contentBounds: () => Rect | null,
         private readonly limits: CameraLimits = {},
     ) {}
+
+    private padding(): number {
+        const rect = this.viewport()
+        return Math.max(22, Math.min(rect.width, rect.height) * 0.055)
+    }
 
     scale(): number {
         return this.nodes[0]?.scaleX() || 1
@@ -31,7 +37,7 @@ export class PaneCamera {
         if (rect.width <= 1 || rect.height <= 1 || bounds.width <= 0 || bounds.height <= 0) {
             return
         }
-        const padding = Math.max(22, Math.min(rect.width, rect.height) * 0.055)
+        const padding = this.padding()
         const scale = Math.max(
             0.02,
             Math.min((rect.width - padding * 2) / bounds.width, (rect.height - padding * 2) / bounds.height),
@@ -127,18 +133,64 @@ export class PaneCamera {
         this.batchDraw()
     }
 
+    /**
+     * 标准“可滚动画布”的边界：
+     * - 内容 + 固定屏幕边距在四个方向形成可视范围。
+     * - 放大到内容某一维超出可见区时，可以在该方向平移，最多滚到只剩边距。
+     * - 缩小到整个内容都进入边距内时，该方向只能居中，不能把内容拖出屏幕。
+     * 栏左右侧另有世界分界线限制，作为额外的横向硬边界。
+     */
     private clamp(): void {
         const rect = this.viewport()
         const scale = this.scale()
-        let tx = this.nodes[0]?.x() ?? 0
-        let ty = this.nodes[0]?.y() ?? 0
-        const worldLeft = (rect.x - tx) / scale
-        const worldRight = (rect.x + rect.width - tx) / scale
-        if (this.limits.maxVisibleX !== undefined && worldRight > this.limits.maxVisibleX) {
-            tx = rect.x + rect.width - this.limits.maxVisibleX * scale
+        const tx0 = this.nodes[0]?.x() ?? 0
+        const ty0 = this.nodes[0]?.y() ?? 0
+        const content = this.contentBounds()
+        if (!content) {
+            return
         }
-        if (this.limits.minVisibleX !== undefined && worldLeft < this.limits.minVisibleX) {
-            tx = rect.x - this.limits.minVisibleX * scale
+        let tx = tx0
+        let ty = ty0
+        const margin = this.padding() / scale
+        let allowedMinX = content.x - margin
+        let allowedMaxX = content.x + content.width + margin
+        const allowedMinY = content.y - margin
+        const allowedMaxY = content.y + content.height + margin
+        if (this.limits.maxVisibleX !== undefined) {
+            allowedMaxX = Math.min(allowedMaxX, this.limits.maxVisibleX)
+        }
+        if (this.limits.minVisibleX !== undefined) {
+            allowedMinX = Math.max(allowedMinX, this.limits.minVisibleX)
+        }
+        if (allowedMaxX < allowedMinX) {
+            const center = (allowedMinX + allowedMaxX) / 2
+            allowedMinX = center
+            allowedMaxX = center
+        }
+        const worldWidth = rect.width / scale
+        const spanX = allowedMaxX - allowedMinX
+        if (worldWidth >= spanX) {
+            // 内容装得下（或几乎装得下）：横向居中固定，不允许拖动。
+            tx = rect.x + rect.width / 2 - (allowedMinX + spanX / 2) * scale
+        } else {
+            const left = (rect.x - tx) / scale
+            if (left < allowedMinX) {
+                tx = rect.x - allowedMinX * scale
+            } else if (left + worldWidth > allowedMaxX) {
+                tx = rect.x + rect.width - allowedMaxX * scale
+            }
+        }
+        const worldHeight = rect.height / scale
+        const spanY = allowedMaxY - allowedMinY
+        if (worldHeight >= spanY) {
+            ty = rect.y + rect.height / 2 - (allowedMinY + spanY / 2) * scale
+        } else {
+            const top = (rect.y - ty) / scale
+            if (top < allowedMinY) {
+                ty = rect.y - allowedMinY * scale
+            } else if (top + worldHeight > allowedMaxY) {
+                ty = rect.y + rect.height - allowedMaxY * scale
+            }
         }
         for (const node of this.nodes) {
             node.position({ x: tx, y: ty })
