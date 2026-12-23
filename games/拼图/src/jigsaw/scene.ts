@@ -93,7 +93,8 @@ export class PuzzleScene {
     private readonly referenceImage: Konva.Image
     private readonly pieceMarkers = new Map<number, Konva.Circle>()
     private referenceVisible = true
-    private edgeMarksVisible = true
+    private edgeMarksVisible = false
+    private pendingMiddleRotate: { timer: ReturnType<typeof setTimeout>; groupId: number; at: number } | null = null
     private readonly engine: JigsawEngine
     private readonly image: HTMLCanvasElement
     private readonly callbacks: SceneCallbacks
@@ -898,6 +899,10 @@ export class PuzzleScene {
         this.activeTweens.length = 0
         this.resizeObserver.disconnect()
         this.container.removeEventListener('contextmenu', this.preventContextMenu)
+        if (this.pendingMiddleRotate) {
+            clearTimeout(this.pendingMiddleRotate.timer)
+            this.pendingMiddleRotate = null
+        }
         this.frameDrag = null
         this.stage.destroy()
         this.groupViews.clear()
@@ -944,6 +949,13 @@ export class PuzzleScene {
 
         node.on('mousedown', (event: KonvaEventObject<MouseEvent>) => {
             event.cancelBubble = true
+            if (event.evt.button === 1) {
+                this.handleMiddleRotate(event, group.id)
+                return
+            }
+            if (event.evt.button !== 0) {
+                return
+            }
             this.setActivePane(this.getPaneForGroup(group))
             this.selectAndRaiseGroup(group.id)
         })
@@ -964,6 +976,9 @@ export class PuzzleScene {
         })
         node.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
             event.cancelBubble = true
+            if (event.evt.button !== 0) {
+                return
+            }
             this.handleGroupDoubleClick(event)
         })
         node.on('contextmenu', (event: KonvaEventObject<MouseEvent>) => {
@@ -1355,6 +1370,52 @@ export class PuzzleScene {
 
     private readonly preventContextMenu = (event: MouseEvent): void => {
         event.preventDefault()
+    }
+
+    /**
+     * 中键手势：单击中键延迟 280ms 后顺时针旋转 90°；同一组在窗口内再次按下中键
+     * 视为双击中键，取消单击并逆时针旋转 90°。这样双击不会先触发一次顺时针。
+     */
+    private handleMiddleRotate(event: KonvaEventObject<MouseEvent>, groupId: number): void {
+        event.evt.preventDefault()
+        if (this.busy || this.destroyed || !this.engine.rotationEnabled) {
+            return
+        }
+        const now = performance.now()
+        const pending = this.pendingMiddleRotate
+        if (pending && pending.groupId === groupId && now - pending.at <= 300) {
+            clearTimeout(pending.timer)
+            this.pendingMiddleRotate = null
+            this.performMiddleRotate(groupId, -1)
+            return
+        }
+        if (pending) {
+            clearTimeout(pending.timer)
+            this.pendingMiddleRotate = null
+            this.performMiddleRotate(pending.groupId, 1)
+        }
+        const state = {
+            groupId,
+            at: now,
+            timer: setTimeout(() => {
+                if (this.pendingMiddleRotate === state) {
+                    this.pendingMiddleRotate = null
+                    this.performMiddleRotate(groupId, 1)
+                }
+            }, 280),
+        }
+        this.pendingMiddleRotate = state
+    }
+
+    private performMiddleRotate(groupId: number, direction: 1 | -1): void {
+        if (this.busy || this.destroyed || !this.engine.rotationEnabled) {
+            return
+        }
+        if (!this.engine.getGroup(groupId)) {
+            return
+        }
+        this.selectAndRaiseGroup(groupId)
+        this.rotateGroup(groupId, direction)
     }
 
     /** 右键顺时针 90°、Shift+右键逆时针；只有普通/困难模式可用。 */

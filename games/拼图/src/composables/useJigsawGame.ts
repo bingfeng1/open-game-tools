@@ -65,7 +65,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const paneViewports = shallowRef<PaneViewports | null>(null)
     const autoResolveOverlaps = ref(false)
     const referenceVisible = ref(true)
-    const edgeMarksVisible = ref(true)
+    const edgeMarksVisible = ref(false)
     const blindMode = ref(false)
     const frameRenameDialog = ref<{ frameId: number; name: string } | null>(null)
     const canRotateSelected = computed(() => difficulty.value !== 'easy' && !complete.value && selectedGroupId.value !== null)

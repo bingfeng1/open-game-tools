@@ -51,7 +51,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 | --- | --- |
 | `src/jigsaw/types.ts` | 全项目数据类型：`Rect`、`Difficulty`（easy/normal/hard）、`Rotation`（0/90/180/270）、`PaneId`/`PaneView`/`PaneViewports`、`PuzzleGroup`、`PuzzleFrame`、`MinimapGeometry` 等 |
 | `src/jigsaw/rotation.ts` | 旋转几何：绕格心 90° 旋转、旋转后的边方向、格子/视觉包围盒、Konva Path 的 `x/y/rotation` 变换换算 |
-| `src/jigsaw/grid.ts` | 根据图片比例和目标片数选实际行列、推荐片数；范围 6–300 |
+| `src/jigsaw/grid.ts` | 根据图片比例和目标片数选实际行列、推荐片数；`getMaxPieces` 按工作图分辨率/44px 最短格边长算动态上限，硬上限 1000 |
 | `src/jigsaw/outline.ts` | 拼块轮廓和世界路径几何（`createBoardGeometry`、`board.pieces` 的 bbox/pathData） |
 | `src/jigsaw/engine.ts` | 纯规则引擎：组移动/置顶、旋转组 `rotateGroup`、按朝向的吸附 `planSnap`、落定合并 `applyDrop`、双击拆片 `detachPiece`、命名分组框、进度与完成（要求 rotation 0°）、移出重叠/最近空位、序列化 |
 | `src/jigsaw/scatter.ts` | 初始摆放（左画框右拼块网格，seed 确定；普通/困难随机 0/90/180/270° 朝向，槽位按格心最大半径留成正方形）和两栏世界边界 `getWorkspacePaneBoundaryX` |
@@ -139,7 +139,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 
 - 当前所有可玩片数（`engine.total >= 6`）都启用拼块位图缓存。`refreshGroupStyle` 在应用样式后对子 `Konva.Path` 调 `cache({ pixelRatio })`；任何改拼块外观的操作都必须经过它，否则样式不会刷新或会使用旧缓存。
 - 双击拆片销毁旧 Path 释放缓存；合并时子节点 moveTo 保留缓存。
-- 平移/缩放渲染性能依赖缓存，但引擎的 `relocateGroupToNearestFree` 是 32 方向环形搜索、每候选扫障碍；300 片可用，继续扩到千片要考虑空间索引。
+- 平移/缩放渲染性能依赖缓存，但引擎的 `relocateGroupToNearestFree` 是 32 方向环形搜索、每候选扫障碍；300 片已验证，动态上限允许到 1000 片（分辨率足够时）。1000 片级目前只做了纯轮廓生成（约 87ms）与类型检查，完整浏览器交互性能仍需实测；若卡顿，优先加空间索引/降低 `MAX_PIECES`，不要只保留 UI 上限。
 
 ### 7. 存档、图片和剪贴板
 
@@ -171,7 +171,8 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 ## 手工验收基线（改动相关时逐项走）
 
 - 6 / 32 / 300 片能开局；左栏画框、右栏待拼区完整显示；两栏可独立缩放/平移；内容小于可视区时可在 16px 边距内左右/上下移动并停住；放大后可滚动，缩小仍可边距内移动。
-- 难度与旋转：设置页三档可选；普通/困难开局随机朝向；简单不能旋转；右键/Shift+右键/R/按钮旋转；普通仅正确相邻且同朝向吸附，困难旋转后凹凸相合可错误吸附；旋转计步，整体拼好但未转正不结算，转正后完成；刷新后 rotation/moves 恢复；旧 v4 存档能当作简单正常继续。
+- 难度与旋转：设置页三档可选；普通/困难开局随机朝向；简单不能旋转；右键/Shift+右键/R/按钮/中键单击顺时针、双击中键或 Shift+R 逆时针；左键选中明显外发光；普通仅正确相邻且同朝向吸附，困难旋转后凹凸相合可错误吸附；旋转计步，整体拼好但未转正不结算，转正后完成；刷新后 rotation/moves 恢复；旧 v4 存档能当作简单正常继续。
+- 分块上限：边角标记默认关闭；设置页按当前图片工作分辨率显示并限制最高片数（44px 最短边、全局 1000），1920×1080 最高 1000、960×541 最高 252、100×100 最少 6；改变图片/裁剪后上限和推荐刷新。
 - 右栏拼图拖过中线：预览跨栏可见；落左栏可吸附/合并，落右栏回空位；落在分隔线时整组自动进正确栏且不压线；走错区域松手取消。拖完两栏相机不动。
 - 顶栏“移出重叠”只整理当前激活栏；自动整理开启后已有重叠分别清理，之后拖动只检查本次移动组；分组框/框选/标题栏拖动不跨栏；小地图两栏视口高亮。
 - 点选/拆分/合并/提示/计时/步数/保存/继续/重新打散/复制粘贴截图不回归；1024px 宽度分栏可用，分隔条拖动/双击复位正常。
@@ -187,3 +188,10 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - 验证：普通 6 片 + 裁剪后自定义图片：参考底图默认显示（截图确认），金/橙边角圆点可见，参考图/边角标记按钮切换状态正确；盲拼普通开局标题“普通模式 · 盲拼”、画框空白、参考图/原图按钮禁用，存档摘要显示盲拼；裁剪拖动约 50% 区域后得到 960×541 新图/Blob，推荐片数刷新；注入已完成的盲拼存档进入结算后点击“保存完成卡片”，生成并下载 1,998,848 字节的 1200×1460 PNG，成功卡片标题含“普通模式 · 盲拼模式 · 6 片”；1024px 下工具标签隐藏且工具栏右缘 1008px 未溢出。
 
 后续方案：[不规则拼块（暂未实现）](../../docs/superpowers/specs/2026-12-23-jigsaw-irregular-pieces-proposal.md)
+
+### 2026-12-23 增量：动态分块上限、中键旋转、选中外发光
+
+- `grid.ts`：`MAX_PIECES=1000`、`MIN_PIECE_EDGE_PX=44`、新增 `getMaxPieces(width,height)`；`chooseGrid` 的 target/网格枚举以动态 max 为界；`recommendTarget` clamp 到动态 max。`usePuzzleImage` 的推荐改用 `image.width/height`（工作图分辨率）；SetupView computed `maxPieces` 驱动 range/number max、`clampTarget`、滑块末尾与说明文字。市场参考：onlinejigsawpuzzles.net 24–1000；Magic Jigsaw Puzzles 最高 1000；Puzzles & Jigsaws Pro 与 Foony Jigsaw Puzzle Online 最高 2000；Wikipedia 实体成人拼图常见 1000–2000、更高 3000–5000。本应用阈值取主流休闲线上的 1000。
+- `scene.ts`：`handleMiddleRotate` 在分组 mousedown(button=1) 延迟 280ms 单击顺时针；300ms 内同组第二次按下取消 timer 并逆时针；`performMiddleRotate` selectAndRaise + rotateGroup；`pendingMiddleRotate` 在 destroy 清理；`dblclick` 只接受 button=0 避免双击中键触发双击拆片；普通左键 mousedown 才选择。`sceneAppearance` 选中的 shadow 改暖金 `rgba(255,172,68,.98)`、blur28/no offset、stroke2.5。
+- 默认值：`useJigsawGame.edgeMarksVisible=false` 与 scene 字段 false，UI 初始不再显示标记。
+- 验证：`getMaxPieces`/chooseGrid/recommendTarget 纯自测（1920×1080→1000、1280×720→464、960×541→252、100×100→6，实际 grid ≤ max）；41×24=984 片轮廓生成 87ms；`vue-tsc` 通过。中键手势、选中发光、动态 UI 的浏览器自动化因为本机 agent-browser 会话挂起未完成；人工验收优先确认中键单击/双击不触发拖动或双击拆片、明显外发光和片数滑块 max。

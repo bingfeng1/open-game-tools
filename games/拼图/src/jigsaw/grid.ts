@@ -1,5 +1,20 @@
 export const MIN_PIECES = 6
-export const MAX_PIECES = 300
+export const MAX_PIECES = 1000
+/** 低于这个边长的拼块纹理/命中区域会太小，按工作图分辨率限制可切块数。 */
+export const MIN_PIECE_EDGE_PX = 44
+
+/**
+ * 根据当前工作图分辨率计算本局最高可切块数：按 44px 最短格边长估算行列容量，
+ * 下限 6 片，最高不超过全局 1000 片（主流休闲拼图的常见上限）。
+ */
+export function getMaxPieces(width: number, height: number): number {
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+        return MIN_PIECES
+    }
+    const cols = Math.floor(width / MIN_PIECE_EDGE_PX)
+    const rows = Math.floor(height / MIN_PIECE_EDGE_PX)
+    return Math.max(MIN_PIECES, Math.min(MAX_PIECES, cols * rows))
+}
 
 export interface GridSpec {
     target: number
@@ -29,12 +44,13 @@ export function chooseGrid(target: number, width: number, height: number): GridS
         throw new Error('目标片数无效')
     }
 
-    const safeTarget = Math.min(MAX_PIECES, Math.max(MIN_PIECES, Math.round(target)))
+    const maxPieces = getMaxPieces(width, height)
+    const safeTarget = Math.min(maxPieces, Math.max(MIN_PIECES, Math.round(target)))
     const aspect = width / height
     let best: Candidate | null = null
 
-    for (let cols = 1; cols <= MAX_PIECES; cols += 1) {
-        for (let rows = 1; rows <= Math.floor(MAX_PIECES / cols); rows += 1) {
+    for (let cols = 1; cols <= maxPieces; cols += 1) {
+        for (let rows = 1; rows <= Math.floor(maxPieces / cols); rows += 1) {
             const count = cols * rows
             if (count < MIN_PIECES) {
                 continue
@@ -89,14 +105,13 @@ function isBetter(candidate: Candidate, current: Candidate, landscapeImage: bool
 
 export function recommendTarget(width: number, height: number): number {
     const shortSide = Math.min(width, height)
+    let recommended = 96
     if (shortSide < 600) {
-        return 12
+        recommended = 12
+    } else if (shortSide < 1000) {
+        recommended = 24
+    } else if (shortSide < 1800) {
+        recommended = 48
     }
-    if (shortSide < 1000) {
-        return 24
-    }
-    if (shortSide < 1800) {
-        return 48
-    }
-    return 96
+    return Math.min(getMaxPieces(width, height), recommended)
 }

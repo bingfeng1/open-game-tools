@@ -32,7 +32,7 @@ export function usePuzzleImage(options: PuzzleImageOptions) {
     }
 
     function enterSetup(image: LoadedImage): void {
-        adoptImage(image, recommendTarget(image.originalWidth, image.originalHeight))
+        adoptImage(image, recommendTarget(image.width, image.height))
         options.onLoaded()
     }
 

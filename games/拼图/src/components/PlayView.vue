@@ -205,7 +205,7 @@ defineExpose({ getCanvasHost })
                         <button
                             class="tool-button tool-button--rotate"
                             type="button"
-                            title="旋转选中的拼图组（右键顺时针 90°，Shift+右键逆时针，R 快捷键）"
+                            title="旋转选中的拼图组（右键/中键单击顺时针 90°，Shift+右键/双击中键逆时针，R 快捷键）"
                             aria-label="旋转选中的拼图组"
                             :disabled="!canRotate"
                             @click="emit('rotate-selected', $event.shiftKey ? -1 : 1)"
@@ -283,8 +283,8 @@ defineExpose({ getCanvasHost })
                     />
                     <div class="play-tip">
                         <svg class="icon"><use href="#i-spark" /></svg>
-                        <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就能连上 · 右键/Shift+右键或 R 旋转 · 双击拆下一块 · 任一栏空白拖动平移</span>
-                        <span v-else-if="difficulty === 'normal'">拖动拼块 · 相邻且朝向一致才会吸合 · 右键/Shift+右键或 R 旋转 · 双击拆下一块 · 任一栏空白拖动平移</span>
+                        <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就能连上 · 右键/中键单击或 R 顺时针，Shift+右键/双击中键逆时针 · 左键双击拆片</span>
+                        <span v-else-if="difficulty === 'normal'">拖动拼块 · 相邻且朝向一致才会吸合 · 右键/中键单击或 R 顺时针，Shift+右键/双击中键逆时针 · 左键双击拆片</span>
                         <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
                     </div>
                     <div class="zoom-tools" aria-label="视图控制">

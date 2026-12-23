@@ -568,3 +568,10 @@ input[type='range'].target-range {
     font-size: 10.5px;
     line-height: 1.45;
 }
+
+.piece-limit-note {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.55;
+}

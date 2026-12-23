@@ -8,15 +8,16 @@ const HINT_STROKE = '#b97920'
 export function applyGroupStyle(view: Konva.Group, isHint: boolean, isSelected: boolean): void {
     const style = {
         stroke: isHint ? HINT_STROKE : isSelected ? SELECTED_STROKE : BASE_STROKE,
-        strokeWidth: isHint ? 2.5 : isSelected ? 2 : 1.1,
+        strokeWidth: isHint ? 2.5 : isSelected ? 2.5 : 1.1,
         shadowColor: isHint
             ? 'rgba(185, 121, 32, 0.9)'
             : isSelected
-              ? 'rgba(120, 65, 24, 0.85)'
+              ? 'rgba(255, 172, 68, 0.98)'
               : 'rgba(48, 32, 14, 0.4)',
-        shadowBlur: isHint ? 15 : isSelected ? 13 : 5,
-        shadowOpacity: isHint ? 0.82 : isSelected ? 0.58 : 0.38,
-        shadowOffsetY: isHint || isSelected ? 4 : 2,
+        shadowBlur: isHint ? 15 : isSelected ? 28 : 5,
+        shadowOpacity: isHint ? 0.82 : isSelected ? 0.98 : 0.38,
+        shadowOffsetY: isHint ? 4 : isSelected ? 0 : 2,
+        shadowOffsetX: 0,
     }
     for (const child of view.getChildren()) {
         if ((child.attrs as { edgeMarker?: boolean }).edgeMarker) {

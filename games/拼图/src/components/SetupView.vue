@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { chooseGrid, MAX_PIECES, MIN_PIECES, recommendTarget } from '../jigsaw/grid'
+import { chooseGrid, getMaxPieces, MIN_PIECES, recommendTarget } from '../jigsaw/grid'
 import type { LoadedImage } from '../jigsaw/image'
 import type { Difficulty, Rect } from '../jigsaw/types'
 import ImageCropOverlay from './ImageCropOverlay.vue'
@@ -15,8 +15,9 @@ const blindMode = defineModel<boolean>('blindMode', { required: true })
 const cropOpen = ref(false)
 
 const grid = computed(() => chooseGrid(targetCount.value, props.image.width, props.image.height))
+const maxPieces = computed(() => getMaxPieces(props.image.width, props.image.height))
 const recommendedCount = computed(() =>
-    recommendTarget(props.image.originalWidth, props.image.originalHeight),
+    recommendTarget(props.image.width, props.image.height),
 )
 const gridExplanation = computed(() => {
     const current = grid.value
@@ -27,7 +28,7 @@ const gridExplanation = computed(() => {
 })
 
 function clampTarget(value: number): number {
-    return Math.min(MAX_PIECES, Math.max(MIN_PIECES, Math.round(value)))
+    return Math.min(maxPieces.value, Math.max(MIN_PIECES, Math.round(value)))
 }
 
 function onRangeInput(event: Event): void {
@@ -155,13 +156,14 @@ function applyCrop(rect: Rect): void {
                                 class="target-range"
                                 type="range"
                                 :min="MIN_PIECES"
-                                :max="MAX_PIECES"
+                                :max="maxPieces"
                                 step="1"
                                 :value="targetCount"
                                 aria-label="目标片数"
                                 @input="onRangeInput"
                             />
-                            <div class="range-ends"><span>轻一点 · 6</span><span>300 · 尽兴一点</span></div>
+                            <div class="range-ends"><span>轻一点 · 6</span><span>{{ maxPieces }} · 尽兴一点</span></div>
+                            <p class="piece-limit-note">按当前图片 {{ image.width }} × {{ image.height }} 的清晰度，本图最多 {{ maxPieces }} 片；全局上限 1000 片。</p>
                             <div class="target-number-row">
                                 <label for="target-number">也可以直接输入</label>
                                 <span class="number-field">
@@ -170,7 +172,7 @@ function applyCrop(rect: Rect): void {
                                         type="number"
                                         inputmode="numeric"
                                         :min="MIN_PIECES"
-                                        :max="MAX_PIECES"
+                                        :max="maxPieces"
                                         :value="targetCount"
                                         @change="onNumberCommit"
                                     />
