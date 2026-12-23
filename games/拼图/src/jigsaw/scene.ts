@@ -56,6 +56,8 @@ export class PuzzleScene {
     private frameDrag: FrameDragState | null = null
     private readonly resizeObserver: ResizeObserver
     private readonly activeTweens: Konva.Tween[] = []
+    private readonly useShapeCache: boolean
+    private readonly cachePixelRatio: number
     private resizeAnimation = 0
     private busy = false
     private destroyed = false
@@ -69,6 +71,10 @@ export class PuzzleScene {
         this.engine = engine
         this.image = image
         this.callbacks = callbacks
+        // 拼块多时每帧重绘 300 条曲线路径很容易成为瓶颈；把每块预先栅格化成小位图，
+        // 平移/缩放/拖动时只做贴图。少量拼块仍保留矢量，保持最大缩放下的清晰度。
+        this.useShapeCache = engine.total >= 80
+        this.cachePixelRatio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
 
         const board = engine.board
         this.stage = new Konva.Stage({
@@ -555,6 +561,11 @@ export class PuzzleScene {
             return
         }
         applyGroupStyle(view, this.hintGroupIds.has(groupId), this.selectedGroupId === groupId)
+        if (this.useShapeCache) {
+            for (const child of view.getChildren()) {
+                child.cache({ pixelRatio: this.cachePixelRatio })
+            }
+        }
         this.layer.batchDraw()
     }
 
@@ -698,7 +709,7 @@ export class PuzzleScene {
         this.clearHint()
         const oldShape = this.pieceNodes.get(pieceId)
         if (oldShape) {
-            oldShape.remove()
+            oldShape.destroy()
             this.pieceNodes.delete(pieceId)
         }
         const newGroup = this.engine.getGroup(outcome.newGroupId)
