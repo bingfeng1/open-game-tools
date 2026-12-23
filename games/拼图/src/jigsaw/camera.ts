@@ -1,12 +1,7 @@
 import type Konva from 'konva'
 import type { Point, Rect } from './types'
 
-interface CameraLimits {
-    /** 相机可见世界区域的左边界最小值；未设置则不限制。 */
-    minVisibleX?: number
-    /** 相机可见世界区域的右边界最大值；未设置则不限制。 */
-    maxVisibleX?: number
-}
+const CAMERA_EDGE_MARGIN_PX = 16
 
 /**
  * 单栏相机：控制一个或多个同变换的 Konva 视口组（拼图层与分组框标题层各有一个）。
@@ -20,7 +15,6 @@ export class PaneCamera {
         private readonly nodes: readonly Konva.Group[],
         private readonly viewport: () => Rect,
         private readonly contentBounds: () => Rect | null,
-        private readonly limits: CameraLimits = {},
     ) {}
 
     private padding(): number {
@@ -134,66 +128,63 @@ export class PaneCamera {
     }
 
     /**
-     * 标准“可滚动画布”的边界：
-     * - 内容 + 固定屏幕边距在四个方向形成可视范围。
-     * - 放大到内容某一维超出可见区时，可以在该方向平移，最多滚到只剩边距。
-     * - 缩小到整个内容都进入边距内时，该方向只能居中，不能把内容拖出屏幕。
-     * 栏左右侧另有世界分界线限制，作为额外的横向硬边界。
+     * 四向边界：
+     * - 当内容 + 固定屏幕边距（16px）能完整装进该栏时，允许内容在留白范围内小范围挪动，
+     *   但内容边缘最多到离栏边 16px 的位置就停住（始终完整可见）。
+     * - 放大到内容装不下时，只允许滚动可视区，最多只能看到内容边缘外加 16px。
+     * - 栏归属/跨栏落点仍由世界分界线和 handleGroupDrop 处理；相机只按本栏内容夹紧，
+     *   所以左右两个方向都能在固定边距内自由挪动，又不会露出本栏之外的内容。
      */
     private clamp(): void {
         const rect = this.viewport()
         const scale = this.scale()
-        const tx0 = this.nodes[0]?.x() ?? 0
-        const ty0 = this.nodes[0]?.y() ?? 0
         const content = this.contentBounds()
         if (!content) {
             return
         }
-        let tx = tx0
-        let ty = ty0
-        const margin = this.padding() / scale
-        let allowedMinX = content.x - margin
-        let allowedMaxX = content.x + content.width + margin
-        const allowedMinY = content.y - margin
-        const allowedMaxY = content.y + content.height + margin
-        if (this.limits.maxVisibleX !== undefined) {
-            allowedMaxX = Math.min(allowedMaxX, this.limits.maxVisibleX)
-        }
-        if (this.limits.minVisibleX !== undefined) {
-            allowedMinX = Math.max(allowedMinX, this.limits.minVisibleX)
-        }
-        if (allowedMaxX < allowedMinX) {
-            const center = (allowedMinX + allowedMaxX) / 2
-            allowedMinX = center
-            allowedMaxX = center
-        }
-        const worldWidth = rect.width / scale
-        const spanX = allowedMaxX - allowedMinX
-        if (worldWidth >= spanX) {
-            // 内容装得下（或几乎装得下）：横向居中固定，不允许拖动。
-            tx = rect.x + rect.width / 2 - (allowedMinX + spanX / 2) * scale
+        const padding = CAMERA_EDGE_MARGIN_PX
+        let tx = this.nodes[0]?.x() ?? 0
+        let ty = this.nodes[0]?.y() ?? 0
+
+        let txMin: number
+        let txMax: number
+        const contentWidth = content.width * scale
+        if (contentWidth + padding * 2 <= rect.width) {
+            // 装得下：限制内容屏幕位置，使其边缘不越过固定边距。
+            txMin = rect.x + padding - content.x * scale
+            txMax = rect.x + rect.width - padding - (content.x + content.width) * scale
         } else {
-            const left = (rect.x - tx) / scale
-            if (left < allowedMinX) {
-                tx = rect.x - allowedMinX * scale
-            } else if (left + worldWidth > allowedMaxX) {
-                tx = rect.x + rect.width - allowedMaxX * scale
-            }
+            // 装不下：限制视口，最多滚动到内容边缘外加固定边距。
+            txMin = rect.x + rect.width - padding - (content.x + content.width) * scale
+            txMax = rect.x + padding - content.x * scale
         }
-        const worldHeight = rect.height / scale
-        const spanY = allowedMaxY - allowedMinY
-        if (worldHeight >= spanY) {
-            ty = rect.y + rect.height / 2 - (allowedMinY + spanY / 2) * scale
+        if (txMin > txMax) {
+            const center = (txMin + txMax) / 2
+            txMin = center
+            txMax = center
+        }
+        tx = Math.min(txMax, Math.max(txMin, tx))
+
+        let tyMin: number
+        let tyMax: number
+        const contentHeight = content.height * scale
+        if (contentHeight + padding * 2 <= rect.height) {
+            tyMin = rect.y + padding - content.y * scale
+            tyMax = rect.y + rect.height - padding - (content.y + content.height) * scale
         } else {
-            const top = (rect.y - ty) / scale
-            if (top < allowedMinY) {
-                ty = rect.y - allowedMinY * scale
-            } else if (top + worldHeight > allowedMaxY) {
-                ty = rect.y + rect.height - allowedMaxY * scale
-            }
+            tyMin = rect.y + rect.height - padding - (content.y + content.height) * scale
+            tyMax = rect.y + padding - content.y * scale
         }
+        if (tyMin > tyMax) {
+            const center = (tyMin + tyMax) / 2
+            tyMin = center
+            tyMax = center
+        }
+        ty = Math.min(tyMax, Math.max(tyMin, ty))
+
         for (const node of this.nodes) {
             node.position({ x: tx, y: ty })
         }
     }
+
 }
