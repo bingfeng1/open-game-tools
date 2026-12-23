@@ -308,7 +308,7 @@ export class PuzzleScene {
         this.frameViews.set(frame.id, view)
         title.on('dragstart', () => this.handleFrameDragStart(frame.id, view))
         title.on('dragmove', () => this.handleFrameDragMove(frame.id, view))
-        title.on('dragend', () => this.handleFrameDragEnd(frame.id, view))
+        title.on('dragend', () => this.handleFrameDragEnd(frame.id))
         title.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
             event.cancelBubble = true
             if (this.busy || this.destroyed) {
@@ -333,6 +333,20 @@ export class PuzzleScene {
             })
             view.background.dash([8 * inverse, 6 * inverse])
         }
+    }
+
+    /** 引擎自动收紧/扩大分组框后，只更新边框几何和标题位置，不销毁正在使用的标题节点。 */
+    private refreshFrameGeometry(): void {
+        for (const [frameId, view] of this.frameViews) {
+            const frame = this.engine.getFrame(frameId)
+            if (!frame) {
+                continue
+            }
+            view.background.setAttrs({ x: frame.x, y: frame.y, width: frame.width, height: frame.height })
+        }
+        this.updateFrameChromeScale()
+        this.layer.batchDraw()
+        this.frameLayer.batchDraw()
     }
 
     private handleFrameDragStart(frameId: number, view: FrameView): void {
@@ -375,7 +389,7 @@ export class PuzzleScene {
         this.frameLayer.batchDraw()
     }
 
-    private handleFrameDragEnd(frameId: number, view: FrameView): void {
+    private handleFrameDragEnd(frameId: number): void {
         const drag = this.frameDrag
         if (!drag || drag.frameId !== frameId) {
             return
@@ -391,14 +405,8 @@ export class PuzzleScene {
                 this.applyPlacementsToShapes(group)
             }
         }
-        const frame = this.engine.getFrame(frameId)
-        if (frame) {
-            view.background.position({ x: frame.x, y: frame.y })
-        }
         this.busy = false
-        this.updateFrameChromeScale()
-        this.layer.batchDraw()
-        this.frameLayer.batchDraw()
+        this.refreshFrameGeometry()
         this.callbacks.onAction('frame-move')
     }
 
@@ -635,7 +643,7 @@ export class PuzzleScene {
         if (group) {
             this.applyPlacementsToShapes(group)
         }
-        this.layer.batchDraw()
+        this.refreshFrameGeometry()
     }
 
     private settleAfterDrop(outcome: DropOutcome): void {
@@ -662,7 +670,7 @@ export class PuzzleScene {
         survivorView.setAttrs({ x: 0, y: 0, draggable: true })
         survivorView.moveToTop()
         this.refreshGroupStyle(outcome.survivorId)
-        this.layer.batchDraw()
+        this.refreshFrameGeometry()
     }
 
     private applyPlacementsToShapes(group: PuzzleGroup): void {
@@ -700,7 +708,7 @@ export class PuzzleScene {
         this.createGroupView(newGroup)
         this.groupViews.get(outcome.newGroupId)?.moveToTop()
         this.setSelectedGroup(outcome.newGroupId)
-        this.layer.batchDraw()
+        this.refreshFrameGeometry()
         this.callbacks.onAction('detach')
     }
 

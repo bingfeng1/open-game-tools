@@ -23,6 +23,13 @@ interface EdgeDirection {
     sideB: EdgeSide
 }
 
+interface MovingGroupPlacement {
+    group: PuzzleGroup
+    bounds: Rect
+    dx: number
+    dy: number
+}
+
 const CORRECT_EPSILON = 0.01
 
 export class JigsawEngine {
@@ -224,10 +231,12 @@ export class JigsawEngine {
             piece.y += shiftY
         }
         if (!candidate) {
+            this.fitFramesToMembers()
             return { snapped: false, survivorId: groupId, absorbedIds: [], correctionX: 0, correctionY: 0 }
         }
         const anchor = this.getGroup(candidate.anchorGroupId)
         if (!anchor || anchor.id === groupId) {
+            this.fitFramesToMembers()
             return {
                 snapped: false,
                 survivorId: groupId,
@@ -243,6 +252,7 @@ export class JigsawEngine {
         const absorbedIds = [anchor.id]
         this.groups = this.groups.filter((group) => group.id !== groupId && group.id !== anchor.id)
         this.groups.push(moving)
+        this.fitFramesToMembers()
         return {
             snapped: true,
             survivorId: groupId,
@@ -276,6 +286,7 @@ export class JigsawEngine {
         this.nextGroupId += 1
         this.groups.push(newGroup)
         this.pieceToGroup.set(pieceId, newGroup.id)
+        this.fitFramesToMembers()
         return { pieceId, sourceGroupId: group.id, newGroupId: newGroup.id }
     }
 
@@ -365,7 +376,50 @@ export class JigsawEngine {
                 piece.y += dy
             }
         }
+        this.fitFramesToMembers()
         return memberIds
+    }
+
+    /** 分组框重新贴合当前成员范围：成员靠拢/减少时收紧空白，新成员拖入时扩大。没有成员的框保持原样。 */
+    fitFramesToMembers(): boolean {
+        let changed = false
+        for (const frame of this.frames) {
+            const memberIds = this.memberGroupIdsInRect(frame)
+            if (memberIds.length === 0) {
+                continue
+            }
+            const firstGroup = this.getGroup(memberIds[0]!)
+            if (!firstGroup) {
+                continue
+            }
+            let bounds = this.getGroupBounds(firstGroup)
+            for (const groupId of memberIds.slice(1)) {
+                const group = this.getGroup(groupId)
+                if (group) {
+                    bounds = unionRects(bounds, this.getGroupBounds(group))
+                }
+            }
+            const padding = this.framePadding()
+            const next: Rect = {
+                x: bounds.x - padding,
+                y: bounds.y - padding,
+                width: bounds.width + padding * 2,
+                height: bounds.height + padding * 2,
+            }
+            if (
+                Math.abs(frame.x - next.x) > 0.01 ||
+                Math.abs(frame.y - next.y) > 0.01 ||
+                Math.abs(frame.width - next.width) > 0.01 ||
+                Math.abs(frame.height - next.height) > 0.01
+            ) {
+                frame.x = next.x
+                frame.y = next.y
+                frame.width = next.width
+                frame.height = next.height
+                changed = true
+            }
+        }
+        return changed
     }
 
     serializeFrames(): PuzzleFrame[] {
@@ -538,18 +592,60 @@ export class JigsawEngine {
             for (const frame of ownerFrames.slice(1)) {
                 anchor = unionRects(anchor, frame)
             }
-            // 方形块放在分组框的右/下/左/上；哪个空位合法且不吞并无关组就选哪个。
             const blockWidth = packed.width
             const blockHeight = packed.height
-            const candidates: Array<{ x: number; y: number }> = [
-                { x: anchor.x + anchor.width + gap, y: anchor.y },
-                { x: anchor.x, y: anchor.y + anchor.height + gap },
-                { x: anchor.x - gap - blockWidth, y: anchor.y },
-                { x: anchor.x, y: anchor.y - gap - blockHeight },
-            ]
+            const obstacles = this.groups
+                .filter((other) => !bucketGroupIds.has(other.id))
+                .map((other) => this.getGroupBounds(other))
+            const candidates: Array<{ x: number; y: number; inside: boolean }> = []
+
+            // 先尝试把方形块放进原有分组框内部的空位：如果放得下，框不但不会变长，还会在收尾时收紧。
+            let common: Rect = {
+                x: ownerFrames[0]!.x,
+                y: ownerFrames[0]!.y,
+                width: ownerFrames[0]!.width,
+                height: ownerFrames[0]!.height,
+            }
+            let hasCommon = true
+            for (const frame of ownerFrames.slice(1)) {
+                const intersection = intersectRects(common, frame)
+                if (!intersection) {
+                    hasCommon = false
+                    break
+                }
+                common = intersection
+            }
+            if (hasCommon) {
+                for (const inset of [padding, 0]) {
+                    const inner: Rect = {
+                        x: common.x + inset,
+                        y: common.y + inset,
+                        width: common.width - inset * 2,
+                        height: common.height - inset * 2,
+                    }
+                    for (const origin of findFreeBlockOrigins(inner, blockWidth, blockHeight, obstacles, gap)) {
+                        candidates.push({ x: origin.x, y: origin.y, inside: true })
+                    }
+                }
+            }
+
+            // 框内放不下时，再尝试分组框的右/下/左/上外侧；哪个合法且不吞并无关组就选哪个。
+            candidates.push(
+                { x: anchor.x + anchor.width + gap, y: anchor.y, inside: false },
+                { x: anchor.x, y: anchor.y + anchor.height + gap, inside: false },
+                { x: anchor.x - gap - blockWidth, y: anchor.y, inside: false },
+                { x: anchor.x, y: anchor.y - gap - blockHeight, inside: false },
+            )
             let placed = false
+            let chosen: {
+                items: MovingGroupPlacement[]
+                expansions: Array<{ frame: PuzzleFrame; rect: Rect }>
+            } | null = null
+            let bestOutsideAspect = Number.POSITIVE_INFINITY
+            let bestOutsideArea = Number.POSITIVE_INFINITY
+
             for (const target of candidates) {
-                const newItems = before.map((item, index) => {
+                const newItems: MovingGroupPlacement[] = before.map((item, index) => {
                     const position = packed.positions[index] ?? { x: 0, y: 0 }
                     const dx = target.x + position.x - item.bounds.x
                     const dy = target.y + position.y - item.bounds.y
@@ -575,33 +671,35 @@ export class JigsawEngine {
                 }
                 const expansions: Array<{ frame: PuzzleFrame; rect: Rect }> = []
                 let valid = true
-                for (const frame of ownerFrames) {
-                    let expanded: Rect = {
-                        x: frame.x,
-                        y: frame.y,
-                        width: frame.width,
-                        height: frame.height,
-                    }
-                    for (const item of newItems) {
-                        expanded = unionRects(expanded, expandRect(item.bounds, padding))
-                    }
-                    const beforeSet = beforeMembers.get(frame.id) ?? new Set<number>()
-                    for (const otherId of this.memberGroupIdsInRect(expanded)) {
-                        if (bucketGroupIds.has(otherId)) {
-                            continue
+                if (!target.inside) {
+                    for (const frame of ownerFrames) {
+                        let expanded: Rect = {
+                            x: frame.x,
+                            y: frame.y,
+                            width: frame.width,
+                            height: frame.height,
                         }
-                        if (!beforeSet.has(otherId)) {
-                            valid = false
+                        for (const item of newItems) {
+                            expanded = unionRects(expanded, expandRect(item.bounds, padding))
+                        }
+                        const beforeSet = beforeMembers.get(frame.id) ?? new Set<number>()
+                        for (const otherId of this.memberGroupIdsInRect(expanded)) {
+                            if (bucketGroupIds.has(otherId)) {
+                                continue
+                            }
+                            if (!beforeSet.has(otherId)) {
+                                valid = false
+                                break
+                            }
+                        }
+                        if (!valid) {
                             break
                         }
+                        expansions.push({ frame, rect: expanded })
                     }
                     if (!valid) {
-                        break
+                        continue
                     }
-                    expansions.push({ frame, rect: expanded })
-                }
-                if (!valid) {
-                    continue
                 }
                 for (const frame of this.frames) {
                     if (ownerFrames.includes(frame)) {
@@ -620,21 +718,49 @@ export class JigsawEngine {
                 if (!valid) {
                     continue
                 }
-                for (const item of newItems) {
+
+                if (target.inside) {
+                    // 框内有空位：优先使用，不再扩框。
+                    chosen = { items: newItems, expansions }
+                    break
+                }
+
+                // 必须在框外扩时，比较四个方向得到的最终外框，优先选择最接近正方形的；
+                // 长宽比相同时取面积更小的，避免只朝一个方向无限变长。
+                let resultFrame: Rect | null = null
+                for (const expansion of expansions) {
+                    resultFrame = resultFrame ? unionRects(resultFrame, expansion.rect) : expansion.rect
+                }
+                if (!resultFrame) {
+                    continue
+                }
+                const aspect = Math.max(resultFrame.width / resultFrame.height, resultFrame.height / resultFrame.width)
+                const area = resultFrame.width * resultFrame.height
+                const better =
+                    aspect < bestOutsideAspect - 1e-6 ||
+                    (Math.abs(aspect - bestOutsideAspect) <= 1e-6 && area < bestOutsideArea - 1e-6)
+                if (better) {
+                    bestOutsideAspect = aspect
+                    bestOutsideArea = area
+                    chosen = { items: newItems, expansions }
+                }
+            }
+
+            if (chosen) {
+                for (const item of chosen.items) {
                     for (const piece of item.group.pieces) {
                         piece.x += item.dx
                         piece.y += item.dy
                     }
                     movedIds.push(item.group.id)
                 }
-                for (const expansion of expansions) {
+                for (const expansion of chosen.expansions) {
                     expansion.frame.x = expansion.rect.x
                     expansion.frame.y = expansion.rect.y
                     expansion.frame.width = expansion.rect.width
                     expansion.frame.height = expansion.rect.height
                 }
                 placed = true
-                break
             }
             if (!placed) {
                 for (const item of before) {
@@ -691,6 +817,7 @@ export class JigsawEngine {
                 }
             })
         }
+        this.fitFramesToMembers()
         return movedIds
     }
 
@@ -1045,4 +1172,72 @@ function expandRect(rect: Rect, padding: number): Rect {
 
 function rectsOverlap(a: Rect, b: Rect): boolean {
     return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+}
+
+function intersectRects(a: Rect, b: Rect): Rect | null {
+    const x = Math.max(a.x, b.x)
+    const y = Math.max(a.y, b.y)
+    const right = Math.min(a.x + a.width, b.x + b.width)
+    const bottom = Math.min(a.y + a.height, b.y + b.height)
+    if (right <= x || bottom <= y) {
+        return null
+    }
+    return { x, y, width: right - x, height: bottom - y }
+}
+
+/**
+ * 在一个矩形区域内找可以放下 blockWidth×blockHeight 方形块、且避开障碍物的左上角位置。
+ * 可行位置只需考察区域边界和障碍物右侧/下侧（整体向左上滑动即可证明），不依赖画布缩放。
+ */
+function findFreeBlockOrigins(
+    inner: Rect,
+    blockWidth: number,
+    blockHeight: number,
+    obstacles: Rect[],
+    gap: number,
+): Array<{ x: number; y: number }> {
+    const epsilon = 0.01
+    if (
+        blockWidth <= 0 ||
+        blockHeight <= 0 ||
+        inner.width + epsilon < blockWidth ||
+        inner.height + epsilon < blockHeight
+    ) {
+        return []
+    }
+    const expanded = obstacles.map((rect) => expandRect(rect, gap))
+    const xs = new Set<number>([inner.x, inner.x + inner.width - blockWidth])
+    const ys = new Set<number>([inner.y, inner.y + inner.height - blockHeight])
+    for (const obstacle of expanded) {
+        const right = obstacle.x + obstacle.width
+        const bottom = obstacle.y + obstacle.height
+        if (right >= inner.x - epsilon && right <= inner.x + inner.width - blockWidth + epsilon) {
+            xs.add(right)
+        }
+        if (bottom >= inner.y - epsilon && bottom <= inner.y + inner.height - blockHeight + epsilon) {
+            ys.add(bottom)
+        }
+    }
+    const sortedX = [...xs].sort((a, b) => a - b)
+    const sortedY = [...ys].sort((a, b) => a - b)
+    const origins: Array<{ x: number; y: number }> = []
+    for (const y of sortedY) {
+        for (const x of sortedX) {
+            if (
+                x + blockWidth > inner.x + inner.width + epsilon ||
+                y + blockHeight > inner.y + inner.height + epsilon
+            ) {
+                continue
+            }
+            const candidate: Rect = { x, y, width: blockWidth, height: blockHeight }
+            if (expanded.some((obstacle) => rectsOverlap(candidate, obstacle))) {
+                continue
+            }
+            origins.push({ x, y })
+            if (origins.length >= 24) {
+                return origins
+            }
+        }
+    }
+    return origins
 }
