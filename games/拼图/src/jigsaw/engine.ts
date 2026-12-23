@@ -1,4 +1,15 @@
 import { packRectangles } from './packing'
+import {
+    EDGE_SIDES,
+    normalizeRotation,
+    oppositeSide,
+    orientedCellSize,
+    orientedEdges,
+    pieceGridCenter,
+    placedCellRect,
+    placedVisualBounds,
+    rotateVector,
+} from './rotation'
 import { createScatteredGroups } from './scatter'
 import type {
     BoardGeometry,
@@ -6,7 +17,6 @@ import type {
     Difficulty,
     DropOutcome,
     EdgePolarity,
-    EdgeSide,
     EngineSnapshot,
     PlacedPiece,
     PuzzleFrame,
@@ -15,13 +25,6 @@ import type {
     SavedGroup,
     SnapCandidate,
 } from './types'
-
-interface EdgeDirection {
-    dx: number
-    dy: number
-    sideA: EdgeSide
-    sideB: EdgeSide
-}
 
 interface MovingGroupPlacement {
     group: PuzzleGroup
@@ -63,7 +66,12 @@ export class JigsawEngine {
     }
 
     static create(board: BoardGeometry, seed: number, difficulty: Difficulty = 'easy'): JigsawEngine {
-        return new JigsawEngine(board, createScatteredGroups(board, seed), 0, 0, difficulty)
+        return new JigsawEngine(board, createScatteredGroups(board, seed, difficulty !== 'easy'), 0, 0, difficulty)
+    }
+
+    /** 简单模式不启用旋转；普通/困难启用，必须把所有拼块转回 0° 才算完成。 */
+    get rotationEnabled(): boolean {
+        return this.difficulty !== 'easy'
     }
 
     static restore(
@@ -92,7 +100,12 @@ export class JigsawEngine {
                     throw new Error('存档中的拼图拼块无效')
                 }
                 seen.add(piece.id)
-                return { id: piece.id, x: piece.x, y: piece.y }
+                return {
+                    id: piece.id,
+                    x: piece.x,
+                    y: piece.y,
+                    rotation: difficulty === 'easy' ? 0 : normalizeRotation(piece.rotation ?? 0),
+                }
             })
             return { id: total + index, pieces }
         })
@@ -177,6 +190,38 @@ export class JigsawEngine {
         return result
     }
 
+    /**
+     * 整个吸附组绕“当前视觉包围盒中心”顺时针/逆时针旋转 90°。
+     * 组内各块都增加相同角度、中心绕 pivot 旋转；拆开的单块也是一组，同样适用。
+     * 只有普通/困难模式可旋转；不修改 moves（由场景按一次操作登记）。
+     */
+    rotateGroup(groupId: number, direction: 1 | -1): boolean {
+        if (!this.rotationEnabled) {
+            return false
+        }
+        const group = this.getGroup(groupId)
+        if (!group) {
+            return false
+        }
+        const bounds = this.getGroupBounds(group)
+        const pivot = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+        const angle = direction > 0 ? 90 : 270
+        for (const placed of group.pieces) {
+            const piece = this.board.pieces[placed.id]
+            if (!piece) {
+                continue
+            }
+            const gridCenter = pieceGridCenter(piece, this.board.cellW, this.board.cellH)
+            const center = { x: gridCenter.x + placed.x, y: gridCenter.y + placed.y }
+            const offset = rotateVector({ x: center.x - pivot.x, y: center.y - pivot.y }, angle)
+            placed.x = pivot.x + offset.x - gridCenter.x
+            placed.y = pivot.y + offset.y - gridCenter.y
+            placed.rotation = normalizeRotation(placed.rotation + angle)
+        }
+        this.fitFramesToMembers()
+        return true
+    }
+
     bringToTop(groupId: number): void {
         const index = this.groups.findIndex((group) => group.id === groupId)
         if (index < 0 || index === this.groups.length - 1) {
@@ -206,9 +251,9 @@ export class JigsawEngine {
             return null
         }
         const candidate =
-            this.difficulty === 'easy'
-                ? this.planEasySnap(moving, dragX, dragY, tolerance)
-                : this.planHardSnap(moving, dragX, dragY, tolerance)
+            this.difficulty === 'hard'
+                ? this.planHardSnap(moving, dragX, dragY, tolerance)
+                : this.planEasySnap(moving, dragX, dragY, tolerance)
         return candidate
     }
 
@@ -1049,10 +1094,11 @@ export class JigsawEngine {
             if (!piece) {
                 continue
             }
-            minX = Math.min(minX, piece.bbox.x + placed.x)
-            minY = Math.min(minY, piece.bbox.y + placed.y)
-            maxX = Math.max(maxX, piece.bbox.x + piece.bbox.width + placed.x)
-            maxY = Math.max(maxY, piece.bbox.y + piece.bbox.height + placed.y)
+            const bounds = placedVisualBounds(piece, placed, this.board.cellW, this.board.cellH)
+            minX = Math.min(minX, bounds.x)
+            minY = Math.min(minY, bounds.y)
+            maxX = Math.max(maxX, bounds.x + bounds.width)
+            maxY = Math.max(maxY, bounds.y + bounds.height)
         }
         if (!Number.isFinite(minX)) {
             return { x: 0, y: 0, width: 0, height: 0 }
@@ -1068,20 +1114,18 @@ export class JigsawEngine {
             if (!pieceA) {
                 continue
             }
-            const ax = pieceA.col * cellW + placedA.x
-            const ay = pieceA.row * cellH + placedA.y
+            const rectA = placedCellRect(pieceA, placedA, cellW, cellH)
             for (const placedB of b.pieces) {
                 const pieceB = this.board.pieces[placedB.id]
                 if (!pieceB) {
                     continue
                 }
-                const bx = pieceB.col * cellW + placedB.x
-                const by = pieceB.row * cellH + placedB.y
-                const overlapW = Math.min(ax + cellW, bx + cellW) - Math.max(ax, bx)
+                const rectB = placedCellRect(pieceB, placedB, cellW, cellH)
+                const overlapW = Math.min(rectA.x + rectA.width, rectB.x + rectB.width) - Math.max(rectA.x, rectB.x)
                 if (overlapW <= epsilon) {
                     continue
                 }
-                const overlapH = Math.min(ay + cellH, by + cellH) - Math.max(ay, by)
+                const overlapH = Math.min(rectA.y + rectA.height, rectB.y + rectB.height) - Math.max(rectA.y, rectB.y)
                 if (overlapH > epsilon) {
                     return true
                 }
@@ -1163,10 +1207,11 @@ export class JigsawEngine {
                 if (!piece) {
                     continue
                 }
-                minX = Math.min(minX, piece.bbox.x + placed.x)
-                minY = Math.min(minY, piece.bbox.y + placed.y)
-                maxX = Math.max(maxX, piece.bbox.x + piece.bbox.width + placed.x)
-                maxY = Math.max(maxY, piece.bbox.y + piece.bbox.height + placed.y)
+                const bounds = placedVisualBounds(piece, placed, this.board.cellW, this.board.cellH)
+                minX = Math.min(minX, bounds.x)
+                minY = Math.min(minY, bounds.y)
+                maxX = Math.max(maxX, bounds.x + bounds.width)
+                maxY = Math.max(maxY, bounds.y + bounds.height)
             }
         }
         for (const frame of this.frames) {
@@ -1195,7 +1240,7 @@ export class JigsawEngine {
 
     serializeGroups(): SavedGroup[] {
         return this.groups.map((group) => ({
-            pieces: group.pieces.map((piece) => ({ id: piece.id, x: piece.x, y: piece.y })),
+            pieces: group.pieces.map((piece) => ({ id: piece.id, x: piece.x, y: piece.y, rotation: piece.rotation })),
         }))
     }
 
@@ -1207,18 +1252,41 @@ export class JigsawEngine {
     ): SnapCandidate | null {
         let best: SnapCandidate | null = null
         let bestDistance = Number.POSITIVE_INFINITY
+        const { cellW, cellH } = this.board
         for (const placed of moving.pieces) {
+            const piece = this.board.pieces[placed.id]
+            if (!piece) {
+                continue
+            }
+            const rotation = normalizeRotation(placed.rotation)
+            const gridCenter = pieceGridCenter(piece, cellW, cellH)
             for (const neighborId of this.neighborsOf(placed.id)) {
                 const neighborGroup = this.getGroupForPiece(neighborId)
                 if (!neighborGroup || neighborGroup.id === moving.id) {
                     continue
                 }
-                const neighbor = neighborGroup.pieces.find((piece) => piece.id === neighborId)
-                if (!neighbor) {
+                const neighbor = neighborGroup.pieces.find((item) => item.id === neighborId)
+                const neighborPiece = this.board.pieces[neighborId]
+                if (!neighbor || !neighborPiece) {
                     continue
                 }
-                const correctionX = neighbor.x - (placed.x + dragX)
-                const correctionY = neighbor.y - (placed.y + dragY)
+                // 正确相邻的拼块只有当前朝向一致时才可能咬合；都转正才能完成。
+                if (normalizeRotation(neighbor.rotation) !== rotation) {
+                    continue
+                }
+                const neighborGridCenter = pieceGridCenter(neighborPiece, cellW, cellH)
+                const relative = rotateVector(
+                    { x: neighborGridCenter.x - gridCenter.x, y: neighborGridCenter.y - gridCenter.y },
+                    rotation,
+                )
+                const neighborCenter = {
+                    x: neighborGridCenter.x + neighbor.x,
+                    y: neighborGridCenter.y + neighbor.y,
+                }
+                const targetTranslationX = neighborCenter.x - relative.x - gridCenter.x
+                const targetTranslationY = neighborCenter.y - relative.y - gridCenter.y
+                const correctionX = targetTranslationX - (placed.x + dragX)
+                const correctionY = targetTranslationY - (placed.y + dragY)
                 const distance = Math.hypot(correctionX, correctionY)
                 if (distance <= tolerance && distance < bestDistance) {
                     best = { anchorGroupId: neighborGroup.id, correctionX, correctionY }
@@ -1236,12 +1304,6 @@ export class JigsawEngine {
         tolerance: number,
     ): SnapCandidate | null {
         const { cellW, cellH } = this.board
-        const directions: EdgeDirection[] = [
-            { dx: cellW, dy: 0, sideA: 'right', sideB: 'left' },
-            { dx: -cellW, dy: 0, sideA: 'left', sideB: 'right' },
-            { dx: 0, dy: cellH, sideA: 'bottom', sideB: 'top' },
-            { dx: 0, dy: -cellH, sideA: 'top', sideB: 'bottom' },
-        ]
         let best: SnapCandidate | null = null
         let bestDistance = Number.POSITIVE_INFINITY
 
@@ -1254,19 +1316,38 @@ export class JigsawEngine {
                 if (!pieceA) {
                     continue
                 }
+                const rotationA = normalizeRotation(movingPiece.rotation)
+                const gridCenterA = pieceGridCenter(pieceA, cellW, cellH)
+                const edgesA = orientedEdges(pieceA, rotationA)
+                const sizeA = orientedCellSize(rotationA, cellW, cellH)
                 for (const anchorPiece of anchorGroup.pieces) {
                     const pieceB = this.board.pieces[anchorPiece.id]
                     if (!pieceB) {
                         continue
                     }
-                    for (const direction of directions) {
-                        if (!edgesFit(pieceA.edges[direction.sideA], pieceB.edges[direction.sideB])) {
+                    const rotationB = normalizeRotation(anchorPiece.rotation)
+                    const gridCenterB = pieceGridCenter(pieceB, cellW, cellH)
+                    const centerB = { x: gridCenterB.x + anchorPiece.x, y: gridCenterB.y + anchorPiece.y }
+                    const edgesB = orientedEdges(pieceB, rotationB)
+                    const sizeB = orientedCellSize(rotationB, cellW, cellH)
+                    for (const sideA of EDGE_SIDES) {
+                        const sideB = oppositeSide(sideA)
+                        if (!edgesFit(edgesA[sideA], edgesB[sideB])) {
                             continue
                         }
-                        const targetTranslationX =
-                            pieceB.col * cellW + anchorPiece.x - pieceA.col * cellW - direction.dx
-                        const targetTranslationY =
-                            pieceB.row * cellH + anchorPiece.y - pieceA.row * cellH - direction.dy
+                        let targetCenterX = centerB.x
+                        let targetCenterY = centerB.y
+                        if (sideA === 'right') {
+                            targetCenterX -= (sizeA.width + sizeB.width) / 2
+                        } else if (sideA === 'left') {
+                            targetCenterX += (sizeA.width + sizeB.width) / 2
+                        } else if (sideA === 'bottom') {
+                            targetCenterY -= (sizeA.height + sizeB.height) / 2
+                        } else {
+                            targetCenterY += (sizeA.height + sizeB.height) / 2
+                        }
+                        const targetTranslationX = targetCenterX - gridCenterA.x
+                        const targetTranslationY = targetCenterY - gridCenterA.y
                         const correctionX = targetTranslationX - (movingPiece.x + dragX)
                         const correctionY = targetTranslationY - (movingPiece.y + dragY)
                         const distance = Math.hypot(correctionX, correctionY)
@@ -1286,46 +1367,64 @@ export class JigsawEngine {
     }
 
     /**
-     * 困难模式合并前的轻量防冲突检查：拼格不能重叠；其他新相邻边不能凸耳撞凸耳/平边。
+     * 困难模式合并前的轻量防冲突检查：以旋转后的格心/朝向判断；拼格不能重叠，
+     * 其他接触面不能凸耳撞凸耳或平边。
      */
     private canPlace(moving: PuzzleGroup, shiftX: number, shiftY: number): boolean {
         const { cellW, cellH } = this.board
-        const stationaryCells = new Map<string, PlacedPiece>()
+        const epsilon = Math.min(cellW, cellH) * 0.008
+        const stationary: Array<{
+            rect: Rect
+            edges: ReturnType<typeof orientedEdges>
+        }> = []
         for (const group of this.groups) {
             if (group.id === moving.id) {
                 continue
             }
             for (const placed of group.pieces) {
                 const piece = this.board.pieces[placed.id]
-                if (piece) {
-                    stationaryCells.set(cellKey(piece.col * cellW + placed.x, piece.row * cellH + placed.y), placed)
+                if (!piece) {
+                    continue
                 }
+                stationary.push({
+                    rect: placedCellRect(piece, placed, cellW, cellH),
+                    edges: orientedEdges(piece, normalizeRotation(placed.rotation)),
+                })
             }
         }
         for (const placed of moving.pieces) {
-            const piece = this.board.pieces[placed.id]
-            if (!piece) {
+            const pieceA = this.board.pieces[placed.id]
+            if (!pieceA) {
                 continue
             }
-            const x = piece.col * cellW + placed.x + shiftX
-            const y = piece.row * cellH + placed.y + shiftY
-            if (stationaryCells.has(cellKey(x, y))) {
-                return false
-            }
-            const checks: Array<[number, number, EdgeSide, EdgeSide]> = [
-                [cellW, 0, 'right', 'left'],
-                [-cellW, 0, 'left', 'right'],
-                [0, cellH, 'bottom', 'top'],
-                [0, -cellH, 'top', 'bottom'],
-            ]
-            for (const [dx, dy, sideA, sideB] of checks) {
-                const other = stationaryCells.get(cellKey(x + dx, y + dy))
-                if (!other) {
-                    continue
-                }
-                const otherPiece = this.board.pieces[other.id]
-                if (otherPiece && edgesClash(piece.edges[sideA], otherPiece.edges[sideB])) {
+            const shifted: PlacedPiece = { ...placed, x: placed.x + shiftX, y: placed.y + shiftY }
+            const rectA = placedCellRect(pieceA, shifted, cellW, cellH)
+            const edgesA = orientedEdges(pieceA, normalizeRotation(shifted.rotation))
+            for (const other of stationary) {
+                const overlapW = Math.min(rectA.x + rectA.width, other.rect.x + other.rect.width) - Math.max(rectA.x, other.rect.x)
+                const overlapH = Math.min(rectA.y + rectA.height, other.rect.y + other.rect.height) - Math.max(rectA.y, other.rect.y)
+                if (overlapW > epsilon && overlapH > epsilon) {
                     return false
+                }
+                if (overlapH > epsilon) {
+                    if (Math.abs(rectA.x + rectA.width - other.rect.x) <= epsilon &&
+                        edgesClash(edgesA.right, other.edges.left)) {
+                        return false
+                    }
+                    if (Math.abs(other.rect.x + other.rect.width - rectA.x) <= epsilon &&
+                        edgesClash(edgesA.left, other.edges.right)) {
+                        return false
+                    }
+                }
+                if (overlapW > epsilon) {
+                    if (Math.abs(rectA.y + rectA.height - other.rect.y) <= epsilon &&
+                        edgesClash(edgesA.bottom, other.edges.top)) {
+                        return false
+                    }
+                    if (Math.abs(other.rect.y + other.rect.height - rectA.y) <= epsilon &&
+                        edgesClash(edgesA.top, other.edges.bottom)) {
+                        return false
+                    }
                 }
             }
         }
@@ -1342,7 +1441,9 @@ export class JigsawEngine {
         }
         return this.groups[0].pieces.every(
             (piece) =>
-                Math.abs(piece.x - first.x) < CORRECT_EPSILON && Math.abs(piece.y - first.y) < CORRECT_EPSILON,
+                normalizeRotation(piece.rotation) === 0 &&
+                Math.abs(piece.x - first.x) < CORRECT_EPSILON &&
+                Math.abs(piece.y - first.y) < CORRECT_EPSILON,
         )
     }
 
@@ -1354,10 +1455,6 @@ export class JigsawEngine {
             }
         }
     }
-}
-
-function cellKey(x: number, y: number): string {
-    return `${Math.round(x * 1000)}:${Math.round(y * 1000)}`
 }
 
 function edgesFit(a: EdgePolarity, b: EdgePolarity): boolean {

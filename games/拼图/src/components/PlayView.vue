@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { formatTime } from '../jigsaw/format'
+import { difficultyLabel, formatTime } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
 import type { Difficulty, EngineSnapshot, MinimapGeometry, PaneId, PaneViewports, Point, Rect, SaveState } from '../jigsaw/types'
 import FrameDrawOverlay from './FrameDrawOverlay.vue'
@@ -16,6 +16,7 @@ const props = defineProps<{
     minimapGeometry: MinimapGeometry | null
     paneViewports: PaneViewports | null
     autoResolveOverlaps: boolean
+    canRotate: boolean
 }>()
 const emit = defineEmits<{
     back: []
@@ -26,6 +27,7 @@ const emit = defineEmits<{
     'fit-all': []
     'spread-overlaps': []
     'toggle-auto-resolve': []
+    'rotate-selected': [direction: 1 | -1]
     'minimap-navigate': [point: Point]
     'create-frame': [rect: Rect]
 }>()
@@ -116,7 +118,7 @@ defineExpose({ getCanvasHost })
                         </button>
                         <div class="play-title">
                             <strong>{{ image.title }}</strong>
-                            <span>{{ info?.total ?? 0 }} 片拼图 · {{ difficulty === 'hard' ? '困难模式' : '简单模式' }}</span>
+                            <span>{{ info?.total ?? 0 }} 片拼图 · {{ difficultyLabel(difficulty) }}</span>
                         </div>
                         <span class="save-chip" :class="{ 'save-chip--warning': saveState === 'unavailable' }">
                             <i></i>{{ saveLabel }}
@@ -169,6 +171,17 @@ defineExpose({ getCanvasHost })
                         >
                             <svg class="icon"><use href="#i-spark" /></svg>
                             <span>自动整理</span>
+                        </button>
+                        <button
+                            class="tool-button tool-button--rotate"
+                            type="button"
+                            title="旋转选中的拼图组（右键顺时针 90°，Shift+右键逆时针，R 快捷键）"
+                            aria-label="旋转选中的拼图组"
+                            :disabled="!canRotate"
+                            @click="emit('rotate-selected', $event.shiftKey ? -1 : 1)"
+                        >
+                            <svg class="icon"><use href="#i-rotate" /></svg>
+                            <span>旋转</span>
                         </button>
                         <button
                             class="tool-button tool-button--frame"
@@ -240,7 +253,8 @@ defineExpose({ getCanvasHost })
                     />
                     <div class="play-tip">
                         <svg class="icon"><use href="#i-spark" /></svg>
-                        <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就会吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
+                        <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就能连上 · 右键/Shift+右键或 R 旋转 · 双击拆下一块 · 任一栏空白拖动平移</span>
+                        <span v-else-if="difficulty === 'normal'">拖动拼块 · 相邻且朝向一致才会吸合 · 右键/Shift+右键或 R 旋转 · 双击拆下一块 · 任一栏空白拖动平移</span>
                         <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
                     </div>
                     <div class="zoom-tools" aria-label="视图控制">

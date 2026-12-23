@@ -44,6 +44,8 @@ const {
     autoResolveOverlaps,
     handleToggleAutoResolve,
     handleCreateFrame,
+    handleRotateSelected,
+    canRotateSelected,
     frameRenameDialog,
     confirmFrameRename,
     cancelFrameRename,
@@ -85,8 +87,36 @@ function handlePaste(event: ClipboardEvent): void {
     void chooseFile(file)
 }
 
-onMounted(() => window.addEventListener('paste', handlePaste))
-onBeforeUnmount(() => window.removeEventListener('paste', handlePaste))
+function isEditableElement(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+}
+
+/** 拼图中按 R 顺时针旋转当前选中组；Shift+R 逆时针。输入控件/浮层/简单模式忽略。 */
+function handleKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+        return
+    }
+    if (event.key.toLowerCase() !== 'r' || screen.value !== 'play' || loadingImage.value) {
+        return
+    }
+    if (isEditableElement(event.target) || document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return
+    }
+    if (!canRotateSelected.value) {
+        return
+    }
+    event.preventDefault()
+    handleRotateSelected(event.shiftKey ? -1 : 1)
+}
+
+onMounted(() => {
+    window.addEventListener('paste', handlePaste)
+    window.addEventListener('keydown', handleKeydown)
+})
+onBeforeUnmount(() => {
+    window.removeEventListener('paste', handlePaste)
+    window.removeEventListener('keydown', handleKeydown)
+})
 </script>
 
 <template>
@@ -120,12 +150,14 @@ onBeforeUnmount(() => window.removeEventListener('paste', handlePaste))
             :minimap-geometry="minimapGeometry"
             :pane-viewports="paneViewports"
             :auto-resolve-overlaps="autoResolveOverlaps"
+            :can-rotate="canRotateSelected"
             :elapsed-ms="elapsedMs"
             :save-state="saveState"
             @back="handleBackToSetup"
             @hint="handleHint"
             @spread-overlaps="handleSpreadOverlaps"
             @toggle-auto-resolve="handleToggleAutoResolve"
+            @rotate-selected="handleRotateSelected"
             @minimap-navigate="handleMinimapNavigate"
             @create-frame="handleCreateFrame"
             @reshuffle="handleReshuffle"

@@ -90,7 +90,7 @@ function restoreRecommendedCount(): void {
                         <div class="difficulty-control">
                             <div class="difficulty-heading">
                                 <span>难度</span>
-                                <small>{{ difficulty === 'easy' ? '慢慢拼，拼对才会连上' : '可以错拼，进度藏着不显示' }}</small>
+                                <small>{{ difficulty === 'easy' ? '慢慢拼，拼对才会连上' : difficulty === 'normal' ? '拼块带旋转，转对方向才能连上' : '可以错拼，进度藏着不显示' }}</small>
                             </div>
                             <div class="difficulty-options" role="radiogroup" aria-label="难度">
                                 <button
@@ -106,6 +106,17 @@ function restoreRecommendedCount(): void {
                                 </button>
                                 <button
                                     class="difficulty-option"
+                                    :class="{ 'is-active': difficulty === 'normal' }"
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="difficulty === 'normal'"
+                                    @click="difficulty = 'normal'"
+                                >
+                                    <strong>普通</strong>
+                                    <small>带旋转，只吸附正确相邻的拼块</small>
+                                </button>
+                                <button
+                                    class="difficulty-option"
                                     :class="{ 'is-active': difficulty === 'hard' }"
                                     type="button"
                                     role="radio"
@@ -113,7 +124,7 @@ function restoreRecommendedCount(): void {
                                     @click="difficulty = 'hard'"
                                 >
                                     <strong>困难</strong>
-                                    <small>凸凹相合即可吸附，隐藏进度</small>
+                                    <small>可错误咬合，带旋转，隐藏进度</small>
                                 </button>
                             </div>
                         </div>

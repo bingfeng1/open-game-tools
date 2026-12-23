@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from 'vue'
-import { formatSavedAt, formatTime } from '../jigsaw/format'
+import { difficultyLabel, formatSavedAt, formatTime } from '../jigsaw/format'
 import type { SavedSummary } from '../jigsaw/session'
 
 defineProps<{ sessions: SavedSummary[] }>()
@@ -45,9 +45,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
                         </span>
                         <span class="saved-row-info">
                             <strong>{{ session.title }}</strong>
-                            <span>{{ session.total }} 片 · {{ session.difficulty === 'hard' ? '困难模式' : '简单模式' }}</span>
+                            <span>{{ session.total }} 片 · {{ difficultyLabel(session.difficulty) }}</span>
                             <small>
-                                <template v-if="session.difficulty === 'easy'">
+                                <template v-if="session.difficulty !== 'hard'">
                                     完成 {{ Math.round(session.progress * 100) }}% ·
                                 </template>
                                 <template v-else>进度已隐藏 ·</template>

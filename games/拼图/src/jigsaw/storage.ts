@@ -1,8 +1,9 @@
+import { isRotation, normalizeRotation } from './rotation'
 import { newSessionId } from './session'
 import type { Difficulty, PuzzleFrame, SavedGroup } from './types'
 
 export interface SavedSession {
-    version: 4
+    version: 5
     id: string
     difficulty: Difficulty
     image:
@@ -150,12 +151,25 @@ async function readAllRows(db: IDBDatabase): Promise<Array<{ key: IDBValidKey; v
 }
 
 /**
- * v4 增加命名分组框 frames；v3 是带 id 的多槽逐片位置存档；
- * v2/v1 是单槽旧版，会补一个空 id，由 readSessions 在迁移时补成稳定 id。
+ * v5 增加每个拼块的 rotation（0/90/180/270）和 normal 难度；v4 增加命名分组框 frames；
+ * v3 是带 id 的多槽逐片位置存档；v2/v1 是单槽旧版，会补一个空 id 并由 readSessions
+ * 补成稳定 id。旧版本的拼块位置一律迁移为 0°（正向）。
  */
 function normalizeSession(value: unknown): SavedSession | null {
     if (!isRecord(value) || !hasCommonFields(value) || !Array.isArray(value.groups) || value.groups.length === 0) {
         return null
+    }
+    if (value.version === 5) {
+        if (typeof value.id !== 'string' || value.id.length === 0) {
+            return null
+        }
+        if (value.difficulty !== 'easy' && value.difficulty !== 'normal' && value.difficulty !== 'hard') {
+            return null
+        }
+        if (!value.groups.every(isSavedGroupV5) || !Array.isArray(value.frames) || !value.frames.every(isPuzzleFrame)) {
+            return null
+        }
+        return value as unknown as SavedSession
     }
     if (value.version === 4) {
         if (typeof value.id !== 'string' || value.id.length === 0) {
@@ -167,7 +181,7 @@ function normalizeSession(value: unknown): SavedSession | null {
         if (!value.groups.every(isSavedGroupV2) || !Array.isArray(value.frames) || !value.frames.every(isPuzzleFrame)) {
             return null
         }
-        return value as unknown as SavedSession
+        return upgradedSession(value, value.difficulty, value.groups as SavedGroup[], value.id, value.frames as PuzzleFrame[])
     }
     if (value.version === 3) {
         if (typeof value.id !== 'string' || value.id.length === 0) {
@@ -208,7 +222,7 @@ function upgradedSession(
     frames: PuzzleFrame[],
 ): SavedSession {
     return {
-        version: 4,
+        version: 5,
         id,
         difficulty,
         image: value.image as SavedSession['image'],
@@ -216,7 +230,7 @@ function upgradedSession(
         cols: value.cols as number,
         rows: value.rows as number,
         seed: value.seed as number,
-        groups,
+        groups: withDefaultRotation(groups),
         frames,
         timer: value.timer as SavedSession['timer'],
         moves: value.moves as number,
@@ -293,6 +307,22 @@ function isPuzzleFrame(value: unknown): value is PuzzleFrame {
 
 function isPositiveInteger(value: unknown): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
+function withDefaultRotation(groups: SavedGroup[]): SavedGroup[] {
+    return groups.map((group) => ({
+        pieces: group.pieces.map((piece) => ({
+            ...piece,
+            rotation: normalizeRotation(piece.rotation ?? 0),
+        })),
+    }))
+}
+
+function isSavedGroupV5(value: unknown): value is SavedGroup {
+    if (!isSavedGroupV2(value)) {
+        return false
+    }
+    return value.pieces.every((piece) => isRotation((piece as { rotation?: unknown }).rotation))
 }
 
 function isSavedGroupV2(value: unknown): value is SavedGroup {

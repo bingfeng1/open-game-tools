@@ -1,4 +1,4 @@
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { JigsawEngine } from '../jigsaw/engine'
 import { chooseGrid } from '../jigsaw/grid'
 import { describeError } from '../jigsaw/format'
@@ -63,6 +63,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const paneViewports = shallowRef<PaneViewports | null>(null)
     const autoResolveOverlaps = ref(false)
     const frameRenameDialog = ref<{ frameId: number; name: string } | null>(null)
+    const canRotateSelected = computed(() => difficulty.value !== 'easy' && !complete.value && selectedGroupId.value !== null)
 
     const {
         toast,
@@ -128,7 +129,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             return null
         }
         return {
-            version: 4,
+            version: 5,
             id: runtime.sessionId,
             difficulty: runtime.difficulty,
             image: imagePayload,
@@ -429,6 +430,15 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
     }
 
+    /** 旋转当前选中的拼图组：右键/工具栏按钮/R 键共用；普通与困难模式可用。 */
+    function handleRotateSelected(direction: 1 | -1): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value || difficulty.value === 'easy' || selectedGroupId.value === null) {
+            return
+        }
+        runtime.scene.rotateGroup(selectedGroupId.value, direction)
+    }
+
     function handleCreateFrame(rect: Rect): void {
         const runtime = active
         if (!runtime?.scene || complete.value) {
@@ -707,6 +717,8 @@ export function useJigsawGame(options: GameComposableOptions) {
         autoResolveOverlaps,
         handleToggleAutoResolve,
         handleCreateFrame,
+        handleRotateSelected,
+        canRotateSelected,
         frameRenameDialog,
         confirmFrameRename,
         cancelFrameRename,

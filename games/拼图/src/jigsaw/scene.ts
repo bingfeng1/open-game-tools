@@ -4,9 +4,10 @@ import { PaneCamera } from './camera'
 import type { JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
 import { getWorkspacePaneBoundaryX } from './scatter'
+import { placedShapeTransform, placedVisualBounds } from './rotation'
 import type { DropOutcome, PaneId, PaneViewports, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect } from './types'
 
-export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move'
+export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move' | 'rotate'
 
 export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
@@ -193,6 +194,7 @@ export class PuzzleScene {
         }
         this.syncFrames()
 
+        this.container.addEventListener('contextmenu', this.preventContextMenu)
         this.stage.on('wheel', this.handleWheel)
         this.stage.on('mousedown', this.handleStageMouseDown)
         this.stage.on('mousemove', this.handleStageMouseMove)
@@ -257,10 +259,11 @@ export class PuzzleScene {
             if (!piece) {
                 continue
             }
-            minX = Math.min(minX, piece.bbox.x + placed.x)
-            minY = Math.min(minY, piece.bbox.y + placed.y)
-            maxX = Math.max(maxX, piece.bbox.x + piece.bbox.width + placed.x)
-            maxY = Math.max(maxY, piece.bbox.y + piece.bbox.height + placed.y)
+            const bounds = placedVisualBounds(piece, placed, this.engine.board.cellW, this.engine.board.cellH)
+            minX = Math.min(minX, bounds.x)
+            minY = Math.min(minY, bounds.y)
+            maxX = Math.max(maxX, bounds.x + bounds.width)
+            maxY = Math.max(maxY, bounds.y + bounds.height)
         }
         if (!Number.isFinite(minX)) {
             return { x: 0, y: 0, width: 0, height: 0 }
@@ -862,6 +865,7 @@ export class PuzzleScene {
         }
         this.activeTweens.length = 0
         this.resizeObserver.disconnect()
+        this.container.removeEventListener('contextmenu', this.preventContextMenu)
         this.frameDrag = null
         this.stage.destroy()
         this.groupViews.clear()
@@ -904,6 +908,15 @@ export class PuzzleScene {
         node.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
             event.cancelBubble = true
             this.handleGroupDoubleClick(event)
+        })
+        node.on('contextmenu', (event: KonvaEventObject<MouseEvent>) => {
+            event.evt.preventDefault()
+            event.cancelBubble = true
+            if (this.busy || this.destroyed || !this.engine.rotationEnabled) {
+                return
+            }
+            this.selectAndRaiseGroup(group.id)
+            this.rotateGroup(group.id, event.evt.shiftKey ? -1 : 1)
         })
 
         this.panes[this.getPaneForGroup(group)].pieceCamera.add(node)
@@ -993,9 +1006,11 @@ export class PuzzleScene {
         if (!piece) {
             throw new Error('拼块编号越界')
         }
+        const transform = placedShapeTransform(piece, placed, this.engine.board.cellW, this.engine.board.cellH)
         const shape = new Konva.Path({
-            x: placed.x,
-            y: placed.y,
+            x: transform.x,
+            y: transform.y,
+            rotation: transform.rotation,
             data: piece.pathData,
             fillPatternImage: this.image as unknown as HTMLImageElement,
             fillPatternRepeat: 'no-repeat',
@@ -1229,11 +1244,12 @@ export class PuzzleScene {
     }
 
     private applyPlacementsToShapes(group: PuzzleGroup): void {
+        const { cellW, cellH } = this.engine.board
         for (const placed of group.pieces) {
             const shape = this.pieceNodes.get(placed.id)
-            if (shape) {
-                shape.x(placed.x)
-                shape.y(placed.y)
+            const piece = this.engine.board.pieces[placed.id]
+            if (shape && piece) {
+                shape.setAttrs(placedShapeTransform(piece, placed, cellW, cellH))
             }
         }
     }
@@ -1265,6 +1281,30 @@ export class PuzzleScene {
         this.setSelectedGroup(outcome.newGroupId)
         this.refreshFrameGeometry()
         this.callbacks.onAction('detach')
+    }
+
+    private readonly preventContextMenu = (event: MouseEvent): void => {
+        event.preventDefault()
+    }
+
+    /** 右键顺时针 90°、Shift+右键逆时针；只有普通/困难模式可用。 */
+    rotateGroup(groupId: number, direction: 1 | -1): boolean {
+        if (this.busy || this.destroyed || !this.engine.rotationEnabled) {
+            return false
+        }
+        if (!this.engine.rotateGroup(groupId, direction)) {
+            return false
+        }
+        const group = this.engine.getGroup(groupId)
+        if (group) {
+            this.applyPlacementsToShapes(group)
+        }
+        this.callbacks.onAction('drag-start')
+        this.engine.registerMove()
+        this.refreshFrameGeometry()
+        this.refreshGroupStyle(groupId)
+        this.callbacks.onAction('rotate')
+        return true
     }
 
     private readonly handleStageMouseMove = (): void => {

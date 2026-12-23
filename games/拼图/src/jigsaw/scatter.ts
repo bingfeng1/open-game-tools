@@ -1,4 +1,5 @@
-import type { BoardGeometry, PuzzleGroup, Rect } from './types'
+import { ROTATIONS } from './rotation'
+import type { BoardGeometry, PuzzleGroup, Rect, Rotation } from './types'
 import { createRng, shuffleInPlace } from './random'
 
 const SCATTER_SEED_SALT = 0x9e3779b9
@@ -14,11 +15,23 @@ interface ScatterMetrics {
 }
 
 function getScatterMetrics(board: BoardGeometry): ScatterMetrics {
-    const maxPieceWidth = Math.max(...board.pieces.map((piece) => piece.bbox.width))
-    const maxPieceHeight = Math.max(...board.pieces.map((piece) => piece.bbox.height))
+    // 普通/困难模式的拼块会绕自己的格心旋转 90°，凸耳相对格心不一定对称；
+    // 槽位按“格心到凸耳包围盒的最远距离”留成正方形，任意朝向都放得下。
+    const maxHalfExtent = Math.max(
+        ...board.pieces.flatMap((piece) => {
+            const centerX = (piece.col + 0.5) * board.cellW
+            const centerY = (piece.row + 0.5) * board.cellH
+            return [
+                centerX - piece.bbox.x,
+                piece.bbox.x + piece.bbox.width - centerX,
+                centerY - piece.bbox.y,
+                piece.bbox.y + piece.bbox.height - centerY,
+            ]
+        }),
+    )
     const gap = Math.max(4, Math.min(board.cellW, board.cellH) * 0.07)
-    const slotW = maxPieceWidth + gap
-    const slotH = maxPieceHeight + gap
+    const slotW = maxHalfExtent * 2 + gap
+    const slotH = maxHalfExtent * 2 + gap
     const regionGap = Math.max(slotW, slotH) * 0.65
     return { gap, slotW, slotH, regionGap, trayMinX: board.width + regionGap }
 }
@@ -38,7 +51,7 @@ export function getWorkspacePaneBoundaryX(board: BoardGeometry): number {
  * 画框保持在左侧（世界原点），所有拼块都在画框右边，不再从四周环绕。
  * 槽位由图片、边界尺寸和片数决定，同一 seed 的结果完全一致。
  */
-export function createScatteredGroups(board: BoardGeometry, seed: number): PuzzleGroup[] {
+export function createScatteredGroups(board: BoardGeometry, seed: number, rotate = false): PuzzleGroup[] {
     const rng = createRng((seed ^ SCATTER_SEED_SALT) >>> 0)
     const total = board.pieces.length
     const { gap, slotW, slotH, regionGap } = getScatterMetrics(board)
@@ -47,6 +60,9 @@ export function createScatteredGroups(board: BoardGeometry, seed: number): Puzzl
     const shuffledSlots = shuffleInPlace(slots.slice(), rng)
     const pieceOrder = board.pieces.map((piece) => piece.id)
     shuffleInPlace(pieceOrder, rng)
+    const rotations: Rotation[] = rotate
+        ? pieceOrder.map(() => ROTATIONS[Math.floor(rng() * ROTATIONS.length)] ?? 0)
+        : pieceOrder.map(() => 0)
 
     return pieceOrder.map((pieceId, index) => {
         const piece = board.pieces[pieceId]
@@ -56,15 +72,16 @@ export function createScatteredGroups(board: BoardGeometry, seed: number): Puzzl
         }
         const slotCenterX = slot.x + slot.width / 2
         const slotCenterY = slot.y + slot.height / 2
-        const pieceCenterX = piece.bbox.x + piece.bbox.width / 2
-        const pieceCenterY = piece.bbox.y + piece.bbox.height / 2
+        const gridCenterX = (piece.col + 0.5) * board.cellW
+        const gridCenterY = (piece.row + 0.5) * board.cellH
         return {
             id: pieceId,
             pieces: [
                 {
                     id: pieceId,
-                    x: slotCenterX - pieceCenterX,
-                    y: slotCenterY - pieceCenterY,
+                    x: slotCenterX - gridCenterX,
+                    y: slotCenterY - gridCenterY,
+                    rotation: rotations[index] ?? 0,
                 },
             ],
         }

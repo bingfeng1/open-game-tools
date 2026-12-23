@@ -17,7 +17,9 @@ export interface CubicCurve {
     p3: Point
 }
 
-export type Difficulty = 'easy' | 'hard'
+export type Difficulty = 'easy' | 'normal' | 'hard'
+
+export type Rotation = 0 | 90 | 180 | 270
 
 export type PaneId = 'left' | 'right'
 
@@ -69,6 +71,7 @@ export interface PlacedPiece {
     id: number
     x: number
     y: number
+    rotation: Rotation
 }
 
 export interface SnapCandidate {
@@ -95,6 +98,8 @@ export interface SavedPiecePlacement {
     id: number
     x: number
     y: number
+    /** v5 起保存；旧 v4 及以下没有该字段时按 0 迁移。 */
+    rotation?: Rotation
 }
 
 export interface SavedGroup {

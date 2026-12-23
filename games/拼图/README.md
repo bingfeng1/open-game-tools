@@ -1,7 +1,7 @@
 # 拼图开发导航
 
 > 面向后续人类与 AI 开发者的文件地图、关键不变量和改动清单。
-> 当前核心功能在 2026-12-23 已验收稳定：上传 / 预设 / Ctrl+V 粘贴截图、双栏独立视口、命名分组、移出重叠、自动整理、小地图、多局暂存。
+> 当前核心功能在 2026-12-23 已验收稳定：上传 / 预设 / Ctrl+V 粘贴截图、双栏独立视口、命名分组、移出重叠、自动整理、小地图、多局暂存，以及三档难度（简单无旋转、普通带旋转、困难带旋转与错误咬合）。
 
 需求的完整来源是 [设计规格](../../docs/superpowers/specs/2026-12-22-jigsaw-design.md)，每次增量的原因和验证记录见 [实现计划](../../docs/superpowers/plans/2026-12-22-jigsaw.md)。本文件只做代码导航，避免和规格重复。
 
@@ -49,11 +49,12 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 
 | 文件 | 作用 |
 | --- | --- |
-| `src/jigsaw/types.ts` | 全项目数据类型：`Rect`、`Difficulty`、`PaneId`/`PaneView`/`PaneViewports`、`PuzzleGroup`、`PuzzleFrame`、`MinimapGeometry` 等 |
+| `src/jigsaw/types.ts` | 全项目数据类型：`Rect`、`Difficulty`（easy/normal/hard）、`Rotation`（0/90/180/270）、`PaneId`/`PaneView`/`PaneViewports`、`PuzzleGroup`、`PuzzleFrame`、`MinimapGeometry` 等 |
+| `src/jigsaw/rotation.ts` | 旋转几何：绕格心 90° 旋转、旋转后的边方向、格子/视觉包围盒、Konva Path 的 `x/y/rotation` 变换换算 |
 | `src/jigsaw/grid.ts` | 根据图片比例和目标片数选实际行列、推荐片数；范围 6–300 |
 | `src/jigsaw/outline.ts` | 拼块轮廓和世界路径几何（`createBoardGeometry`、`board.pieces` 的 bbox/pathData） |
-| `src/jigsaw/engine.ts` | 纯规则引擎：组移动/置顶、吸附 `planSnap`、落定合并 `applyDrop`、双击拆片 `detachPiece`、命名分组框、进度与完成、移出重叠/最近空位、序列化 |
-| `src/jigsaw/scatter.ts` | 初始摆放（左画框右拼块网格，seed 确定）和两栏世界边界 `getWorkspacePaneBoundaryX` |
+| `src/jigsaw/engine.ts` | 纯规则引擎：组移动/置顶、旋转组 `rotateGroup`、按朝向的吸附 `planSnap`、落定合并 `applyDrop`、双击拆片 `detachPiece`、命名分组框、进度与完成（要求 rotation 0°）、移出重叠/最近空位、序列化 |
+| `src/jigsaw/scatter.ts` | 初始摆放（左画框右拼块网格，seed 确定；普通/困难随机 0/90/180/270° 朝向，槽位按格心最大半径留成正方形）和两栏世界边界 `getWorkspacePaneBoundaryX` |
 | `src/jigsaw/packing.ts` | 方形化装箱算法；分组框去重叠/旧移出重叠逻辑使用 |
 | `src/jigsaw/camera.ts` | `PaneCamera`：按栏视口做 fit、平移、缩放和世界/屏幕换算，并做固定边距夹紧 |
 | `src/jigsaw/scene.ts` | Konva 场景适配层（约 1400 行）：双栏视口、裁剪、相机、拼图节点和分组框渲染、指针/拖拽生命周期、补间动画、位图缓存 |
@@ -87,7 +88,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 
 - **单引擎、单世界**：所有拼块/分组框使用同一套世界坐标。
 - **两栏只影响显示和交互**：左栏“拼图板”显示画框 + 左栏拼图，右栏“待拼区”显示右栏拼图。每个组只在一个栏的相机下渲染一次，不复制节点。
-- **保存格式不含栏字段**：世界坐标决定归属，刷新/继续时按当前边界重新归栏。
+- **保存格式不含栏字段**：世界坐标决定归属，刷新/继续时按当前边界重新归栏。每片另有 `rotation`（v5 起存档），记录绕该片原始格心的 90° 倍数朝向。
 
 ## 必须知道的实现不变量
 
@@ -108,7 +109,17 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - 缩放：滚轮只缩放鼠标所在栏；顶栏 `zoomBy` 作用于 `activePane`；小地图导航 `centerOnWorld` 按点击世界 X 选择对应栏并设为激活。
 - 相机只进行过 fit/pan/zoom/clamp；内容改变时不会自动 fit，避免拖动时画面跳动。
 
-### 3. 拖动生命周期和动画
+### 3. 旋转、难度与吸附
+
+- **三档难度**：`easy` 无旋转、只吸附原图正确相邻、显示进度；`normal` 带旋转、仍只吸附原图正确相邻且要求当前朝向相同、显示进度；`hard` 带旋转、允许旋转后任意凹凸互补的错误咬合、隐藏进度。`outline.ts` 仍只对 `hard` 使用统一刀模模板；`normal` 用与简单相同的随机轮廓。
+- **旋转模型**：`PlacedPiece.rotation: Rotation`，`x/y` 仍是原图坐标系的平移；世界坐标 = 绕该拼块原始格心顺时针旋转 `rotation` 后再加 `x/y`。所有中心判定（分组框成员、小地图位置）用格心；视觉包围盒/占用格/吸附用旋转后的世界 AABB。`rotation.ts` 的 `placedShapeTransform` 把该定义换算成 Konva 绕节点原点的 `x/y/rotation`；`placedVisualBounds`/`placedCellRect` 是其余几何的唯一来源，不要在本文件外自己用未旋转的 `bbox` 计算。
+- **初始朝向**：`engine.create` 在 `difficulty !== 'easy'` 时给 `createScatteredGroups` 传 `rotate = true`，普通/困难按同一个 seed 的 rng 在洗牌之后赋随机 `0/90/180/270`；简单全为 0。槽位按格心到凸耳包围盒的最远距离留成正方形并对齐格心，保证任意朝向不会初始重叠。初始化只改外接槽位算法，seed 仍确定。
+- **旋转操作**：`rotateGroup(groupId, 1|-1)` 绕当前视觉包围盒中心旋转整组 90°，组内每块增加到相同角度、中心绕 pivot 转；旋转后 `fitFramesToMembers()`。场景右键（顺时针）/Shift+右键（逆时针）对点中的组调用 `selectAndRaiseGroup` 再 `scene.rotateGroup`；顶栏“旋转”按钮和 `R`/`Shift+R` 用当前 `selectedGroupId`。简单模式 `rotationEnabled=false`，按钮禁用且右键不起作用。每次成功旋转在场景里 `registerMove` + `onAction('drag-start')`/`onAction('rotate')`，所以计 1 步并启动计时；场景 `contextmenu` 阻止默认菜单。
+- **吸附**：`planEasySnap` 用于 easy/normal，仅检查原图相邻且 `normalizeRotation(a.rotation) === normalizeRotation(b.rotation)`；目标位置按 `neighborCenter - rotateVector(gcB-gcA, rotation) - gcA` 算。`planHardSnap` 用于 hard：遍历四向世界边，用 `orientedEdges(piece, rotation)` 比较旋转后的凸/凹，目标中心按两片旋转后格子尺寸（90/270 交换 cellW/cellH）对齐；`canPlace` 用 `placedCellRect` 检查旋转后格子不重叠、相邻边不冲突。`groupsOverlapByCells`、`getGroupBounds`、`getBounds`、`minimap.ts` 都已改旋转后几何。
+- **完成**：`isArrangementCorrect` 要求全部 rotation 为 0 且 x/y 等于首片；普通/困难拼成整图但整体 90/180/270° 不算完成，`rotateGroup` 转正后触发结算。进度仍按组数，旋转不改变组数。
+- **存档 v5**：`SavedPiecePlacement.rotation` 必写；`SavedSession.version = 5`、`difficulty` 可为 easy/normal/hard。`storage.ts` 的 `normalizeSession` 接受 v5 严格校验 rotation，v4 保留 frames、补 rotation0，v3/v2/v1 迁移到 v5 并补正向；旧 v4 难度仅 easy/hard。继续旧存档时 `engine.restore` 也把缺失 rotation 归一为 0（easy 强制 0）。若改字段，继续升版本并更新 `upgrade...`。
+
+### 4. 拖动生命周期和动画
 
 - `createGroupView` 给每组节点绑定 mousedown/dragstart/dragmove/dragend/dblclick。
 - `beginGroupDrag` 记录来源栏、起始世界指针（来源栏相机换算）、最后横向移动方向；节点移到 `dragCamera`。`recordGroupDrag` 更新方向。
@@ -117,22 +128,22 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - `busy` 期间禁止新拖动/整理；`activeTweens` 清理。`animateGroupChanges` 用“视图偏移旧位置−新位置 → 0”的补间方式。
 - 不要假设节点永远在 `this.layer` 直接子级；结构是 `layer > 左/右 clipPiece > pieceCamera > group node`，拖动时短暂在 `dragLayer > dragCamera`。
 
-### 4. 分组框
+### 5. 分组框
 
 - `createFrameView` 按框中心归栏：背景加入对应 `pane.frameBackdrop`，标题加入对应 `pane.frameCamera`。`updateFrameChromeScale` 用**该栏相机缩放**做 inverse，标题屏幕大小固定。
 - 标题拖动 `handleFrameDragMove/End` 会按当前栏边界和成员包围盒夹紧 dx，不能把框带进另一栏。`syncFrames` 在框创建/改名/删除/整理重建时销毁重建全部标题与背景。
 - 分组框按钮“去重叠”回调 `onFrameSpreadRequest` → `useJigsawGame.handleFrameSpread` → `scene.spreadFrameOverlaps`（当前使用引擎原有按框方形化/边侧放置逻辑；它仍不知道两栏，若未来出现跨栏边缘问题，需要像最近空位一样加边界约束）。
 - 框选只在激活栏生效：`FrameDrawOverlay` 的 `screen` 是激活栏屏幕矩形，坐标 = `viewport.x + (localX - screen.x) / screen.width * viewport.width`。
 
-### 5. 节点缓存和性能
+### 6. 节点缓存和性能
 
 - 当前所有可玩片数（`engine.total >= 6`）都启用拼块位图缓存。`refreshGroupStyle` 在应用样式后对子 `Konva.Path` 调 `cache({ pixelRatio })`；任何改拼块外观的操作都必须经过它，否则样式不会刷新或会使用旧缓存。
 - 双击拆片销毁旧 Path 释放缓存；合并时子节点 moveTo 保留缓存。
 - 平移/缩放渲染性能依赖缓存，但引擎的 `relocateGroupToNearestFree` 是 32 方向环形搜索、每候选扫障碍；300 片可用，继续扩到千片要考虑空间索引。
 
-### 6. 存档、图片和剪贴板
+### 7. 存档、图片和剪贴板
 
-- `SavedSession` 当前是 v4（含 `frames`）；增加持久字段要升版本、在 `storage/session/useJigsawGame` 迁移旧版本并更新规格。
+- `SavedSession` 当前是 v5（含每片 `rotation` 与三档 `difficulty`）；正文下方“存档、图片和剪贴板”也记录了 v4 及更早迁移。增加持久字段要升版本、在 `storage/session/useJigsawGame` 迁移旧版本并更新规格。
 - 图片整个流程本地完成：`loadCustomFile` / `loadPreset` / `loadSavedCustomImage` 受 30MB、60MP、最长边 2560 等限制。
 - Ctrl+V 在 `App.vue` 的 `handlePaste` 中处理：仅首页/设置页、非加载中、非输入/可编辑焦点、无 dialog 时读取；`clipboardImageFile` 取 `items` 的 image 文件，回退 `files`，命名为“剪贴板截图”，走同一个 `chooseFile`。
 - 自动整理开关 `autoResolveOverlaps` 只存在页面内存，不写存档；新场景创建时如果为 true 会调用 `enableAutoResolveOverlaps`。
@@ -142,6 +153,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 | 想改什么 | 主入口 | 还要看/注意 |
 | --- | --- | --- |
 | 新难度/吸附规则 | `engine.ts`（`planSnap`/`planEasySnap`/`planHardSnap`/`applyDrop`）、`types.ts`、规格 | `useJigsawGame.createRuntime` 传 difficulty；SetupView/PlayView 文案；旧存档兼容 |
+| 修改旋转/吸附几何 | `rotation.ts`、`engine.ts`（`rotateGroup`/`planEasySnap`/`planHardSnap`/`canPlace`）、`scene.ts`（`applyPlacementsToShapes`/`rotateGroup`/contextmenu） | 任何用 bbox/cell 的新代码都要走 `rotation.ts` 的旋转后几何；不要假设 rotation 恒 0 |
 | 新移动/重叠整理规则 | `engine.ts` 的 `findOverlapMoveGroupIds`、`resolve...NearestFree`、`relocateGroupToNearestFree`、`spread...` | 必须保留 `paneBoundaryX`；场景 `afterMove` 通知；动画/存档回调 |
 | 新拖动交互/鼠标手势 | `scene.ts` 的 `handleGroupDrop`、`beginGroupDrag`、`handleFrameDrag*`、wheel/mousedown/beginPan | 两栏相机换算、dragLayer、busy、`syncAllGroupPanes` |
 | 新页面/工具按钮 | `PlayView.vue`、`App.vue`、`useJigsawGame.ts`、`styles/play.css` | 用 `pending`/`complete`/`busy` 守卫；场景回调新增字段要同步 composable 类型 |
@@ -159,6 +171,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 ## 手工验收基线（改动相关时逐项走）
 
 - 6 / 32 / 300 片能开局；左栏画框、右栏待拼区完整显示；两栏可独立缩放/平移；内容小于可视区时可在 16px 边距内左右/上下移动并停住；放大后可滚动，缩小仍可边距内移动。
+- 难度与旋转：设置页三档可选；普通/困难开局随机朝向；简单不能旋转；右键/Shift+右键/R/按钮旋转；普通仅正确相邻且同朝向吸附，困难旋转后凹凸相合可错误吸附；旋转计步，整体拼好但未转正不结算，转正后完成；刷新后 rotation/moves 恢复；旧 v4 存档能当作简单正常继续。
 - 右栏拼图拖过中线：预览跨栏可见；落左栏可吸附/合并，落右栏回空位；落在分隔线时整组自动进正确栏且不压线；走错区域松手取消。拖完两栏相机不动。
 - 顶栏“移出重叠”只整理当前激活栏；自动整理开启后已有重叠分别清理，之后拖动只检查本次移动组；分组框/框选/标题栏拖动不跨栏；小地图两栏视口高亮。
 - 点选/拆分/合并/提示/计时/步数/保存/继续/重新打散/复制粘贴截图不回归；1024px 宽度分栏可用，分隔条拖动/双击复位正常。

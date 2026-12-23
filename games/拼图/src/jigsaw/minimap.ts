@@ -1,3 +1,4 @@
+import { placedCellRect, placedVisualBounds } from './rotation'
 import type { BoardGeometry, MinimapGeometry, MinimapPieceRect, PuzzleFrame, PuzzleGroup } from './types'
 
 /**
@@ -21,17 +22,13 @@ export function buildMinimapGeometry(
             if (!piece) {
                 continue
             }
-            pieces.push({
-                id: piece.id,
-                x: piece.col * cellW + placed.x,
-                y: piece.row * cellH + placed.y,
-                width: cellW,
-                height: cellH,
-            })
-            minX = Math.min(minX, piece.bbox.x + placed.x)
-            minY = Math.min(minY, piece.bbox.y + placed.y)
-            maxX = Math.max(maxX, piece.bbox.x + piece.bbox.width + placed.x)
-            maxY = Math.max(maxY, piece.bbox.y + piece.bbox.height + placed.y)
+            const cell = placedCellRect(piece, placed, cellW, cellH)
+            pieces.push({ id: piece.id, ...cell })
+            const bounds = placedVisualBounds(piece, placed, cellW, cellH)
+            minX = Math.min(minX, bounds.x)
+            minY = Math.min(minY, bounds.y)
+            maxX = Math.max(maxX, bounds.x + bounds.width)
+            maxY = Math.max(maxY, bounds.y + bounds.height)
         }
     }
     for (const frame of frames) {
