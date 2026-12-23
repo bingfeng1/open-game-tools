@@ -7,7 +7,7 @@ import { getWorkspacePaneBoundaryX } from './scatter'
 import { edgeMarkKind, pieceGridCenter, placedShapeTransform, placedVisualBounds } from './rotation'
 import type { DropOutcome, PaneId, PaneViewports, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect } from './types'
 
-export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move' | 'rotate'
+export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move' | 'rotate' | 'flip'
 
 export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
@@ -94,7 +94,7 @@ export class PuzzleScene {
     private readonly pieceMarkers = new Map<number, Konva.Circle>()
     private referenceOpacity = 0.38
     private edgeMarksVisible = false
-    private pendingMiddleRotate: { timer: ReturnType<typeof setTimeout>; groupId: number; at: number } | null = null
+    private pendingMouseAction: { timer: ReturnType<typeof setTimeout>; groupId: number; at: number; kind: 'right' | 'middle'; reverse: boolean } | null = null
     private readonly engine: JigsawEngine
     private readonly image: HTMLCanvasElement
     private readonly callbacks: SceneCallbacks
@@ -281,6 +281,26 @@ export class PuzzleScene {
             marker.visible(visible)
         }
         this.layer.batchDraw()
+    }
+
+    /** 翻转整个选中/点中的组（左右镜像）；只有地狱难度可用。计一步并保存。 */
+    flipGroup(groupId: number): boolean {
+        if (this.busy || this.destroyed || !this.engine.flipEnabled) {
+            return false
+        }
+        if (!this.engine.flipGroup(groupId)) {
+            return false
+        }
+        const group = this.engine.getGroup(groupId)
+        if (group) {
+            this.applyPlacementsToShapes(group)
+        }
+        this.callbacks.onAction('drag-start')
+        this.engine.registerMove()
+        this.refreshFrameGeometry()
+        this.refreshGroupStyle(groupId)
+        this.callbacks.onAction('flip')
+        return true
     }
 
     private getGroupBounds(group: PuzzleGroup): Rect {
@@ -900,9 +920,9 @@ export class PuzzleScene {
         this.activeTweens.length = 0
         this.resizeObserver.disconnect()
         this.container.removeEventListener('contextmenu', this.preventContextMenu)
-        if (this.pendingMiddleRotate) {
-            clearTimeout(this.pendingMiddleRotate.timer)
-            this.pendingMiddleRotate = null
+        if (this.pendingMouseAction) {
+            clearTimeout(this.pendingMouseAction.timer)
+            this.pendingMouseAction = null
         }
         this.frameDrag = null
         this.stage.destroy()
@@ -950,8 +970,8 @@ export class PuzzleScene {
 
         node.on('mousedown', (event: KonvaEventObject<MouseEvent>) => {
             event.cancelBubble = true
-            if (event.evt.button === 1) {
-                this.handleMiddleRotate(event, group.id)
+            if (event.evt.button === 1 || event.evt.button === 2) {
+                this.handleMouseAction(event, group.id, event.evt.button === 1 ? 'middle' : 'right')
                 return
             }
             if (event.evt.button !== 0) {
@@ -983,13 +1003,9 @@ export class PuzzleScene {
             this.handleGroupDoubleClick(event)
         })
         node.on('contextmenu', (event: KonvaEventObject<MouseEvent>) => {
+            // 右键动作已在 mousedown 里按单击/双击判定；只阻止系统菜单。
             event.evt.preventDefault()
             event.cancelBubble = true
-            if (this.busy || this.destroyed || !this.engine.rotationEnabled) {
-                return
-            }
-            this.selectAndRaiseGroup(group.id)
-            this.rotateGroup(group.id, event.evt.shiftKey ? -1 : 1)
         })
 
         this.panes[this.getPaneForGroup(group)].pieceCamera.add(node)
@@ -1084,6 +1100,7 @@ export class PuzzleScene {
             x: transform.x,
             y: transform.y,
             rotation: transform.rotation,
+            scaleX: transform.scaleX,
             data: piece.pathData,
             fillPatternImage: this.image as unknown as HTMLImageElement,
             fillPatternRepeat: 'no-repeat',
@@ -1414,41 +1431,45 @@ export class PuzzleScene {
     }
 
     /**
-     * 中键手势：单击中键延迟 280ms 后顺时针旋转 90°；同一组在窗口内再次按下中键
-     * 视为双击中键，取消单击并逆时针旋转 90°。这样双击不会先触发一次顺时针。
+     * 鼠标单击/双击判定（右键与中键共用）：第一次按下延迟 280ms 执行单击旋转；
+     * 300ms 内同一组再次按下同一键视为双击，取消单击并翻转（只有地狱可翻转）。
+     * 右键单击顺时针（Shift+右键逆时针）；中键单击逆时针。
      */
-    private handleMiddleRotate(event: KonvaEventObject<MouseEvent>, groupId: number): void {
+    private handleMouseAction(event: KonvaEventObject<MouseEvent>, groupId: number, kind: 'right' | 'middle'): void {
         event.evt.preventDefault()
         if (this.busy || this.destroyed || !this.engine.rotationEnabled) {
             return
         }
         const now = performance.now()
-        const pending = this.pendingMiddleRotate
-        if (pending && pending.groupId === groupId && now - pending.at <= 300) {
+        const pending = this.pendingMouseAction
+        if (pending && pending.kind === kind && pending.groupId === groupId && now - pending.at <= 300) {
             clearTimeout(pending.timer)
-            this.pendingMiddleRotate = null
-            this.performMiddleRotate(groupId, -1)
+            this.pendingMouseAction = null
+            this.performMouseFlip(groupId)
             return
         }
         if (pending) {
             clearTimeout(pending.timer)
-            this.pendingMiddleRotate = null
-            this.performMiddleRotate(pending.groupId, 1)
+            this.pendingMouseAction = null
+            this.performMouseRotate(pending.groupId, pending.reverse)
         }
+        const reverse = kind === 'middle' || event.evt.shiftKey
         const state = {
             groupId,
+            kind,
+            reverse,
             at: now,
             timer: setTimeout(() => {
-                if (this.pendingMiddleRotate === state) {
-                    this.pendingMiddleRotate = null
-                    this.performMiddleRotate(groupId, 1)
+                if (this.pendingMouseAction === state) {
+                    this.pendingMouseAction = null
+                    this.performMouseRotate(groupId, reverse)
                 }
             }, 280),
         }
-        this.pendingMiddleRotate = state
+        this.pendingMouseAction = state
     }
 
-    private performMiddleRotate(groupId: number, direction: 1 | -1): void {
+    private performMouseRotate(groupId: number, reverse: boolean): void {
         if (this.busy || this.destroyed || !this.engine.rotationEnabled) {
             return
         }
@@ -1456,7 +1477,18 @@ export class PuzzleScene {
             return
         }
         this.selectAndRaiseGroup(groupId)
-        this.rotateGroup(groupId, direction)
+        this.rotateGroup(groupId, reverse ? -1 : 1)
+    }
+
+    private performMouseFlip(groupId: number): void {
+        if (this.busy || this.destroyed || !this.engine.flipEnabled) {
+            return
+        }
+        if (!this.engine.getGroup(groupId)) {
+            return
+        }
+        this.selectAndRaiseGroup(groupId)
+        this.flipGroup(groupId)
     }
 
     /** 右键顺时针 90°、Shift+右键逆时针；只有普通/困难模式可用。 */

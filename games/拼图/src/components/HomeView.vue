@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { difficultyLabel, formatTime } from '../jigsaw/format'
+import { difficultyLabel, formatTime, hidesProgress } from '../jigsaw/format'
 import { PRESETS, type PresetDefinition } from '../jigsaw/presets'
 import SavedSessionsOverlay from './SavedSessionsOverlay.vue'
 import type { SavedSummary } from '../jigsaw/session'
@@ -81,7 +81,7 @@ function onDrop(event: DragEvent): void {
                                 <strong>{{ savedSummary.title }}</strong>
                                 <span>
                                     {{ savedSummary.total }} 片 · {{ difficultyLabel(savedSummary.difficulty) }}{{ savedSummary.blindMode ? ' · 盲拼' : '' }} ·
-                                    <template v-if="savedSummary.difficulty === 'hard'">进度已隐藏</template>
+                                    <template v-if="hidesProgress(savedSummary.difficulty)">进度已隐藏</template>
                                     <template v-else>完成 {{ Math.round(savedSummary.progress * 100) }}%</template>
                                     · 用时 {{ formatTime(savedSummary.elapsedMs) }}
                                 </span>

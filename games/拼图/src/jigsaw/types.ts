@@ -17,7 +17,7 @@ export interface CubicCurve {
     p3: Point
 }
 
-export type Difficulty = 'easy' | 'normal' | 'hard'
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'hell'
 
 export type Rotation = 0 | 90 | 180 | 270
 
@@ -72,6 +72,8 @@ export interface PlacedPiece {
     x: number
     y: number
     rotation: Rotation
+    /** 是否处于镜像反面（只在地狱难度启用）。 */
+    flipped: boolean
 }
 
 export interface SnapCandidate {
@@ -100,6 +102,8 @@ export interface SavedPiecePlacement {
     y: number
     /** v5 起保存；旧 v4 及以下没有该字段时按 0 迁移。 */
     rotation?: Rotation
+    /** 地狱难度的镜像反面；旧记录或非地狱难度按 false 处理。 */
+    flipped?: boolean
 }
 
 export interface SavedGroup {

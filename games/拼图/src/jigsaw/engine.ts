@@ -72,12 +72,17 @@ export class JigsawEngine {
     }
 
     static create(board: BoardGeometry, seed: number, difficulty: Difficulty = 'easy'): JigsawEngine {
-        return new JigsawEngine(board, createScatteredGroups(board, seed, difficulty !== 'easy'), 0, 0, difficulty)
+        return new JigsawEngine(board, createScatteredGroups(board, seed, difficulty !== 'easy', difficulty === 'hell'), 0, 0, difficulty)
     }
 
-    /** 简单模式不启用旋转；普通/困难启用，必须把所有拼块转回 0° 才算完成。 */
+    /** 简单模式不启用旋转；普通/困难/地狱启用。 */
     get rotationEnabled(): boolean {
         return this.difficulty !== 'easy'
+    }
+
+    /** 只有地狱难度允许把拼图翻面（左右镜像）。 */
+    get flipEnabled(): boolean {
+        return this.difficulty === 'hell'
     }
 
     static restore(
@@ -111,6 +116,7 @@ export class JigsawEngine {
                     x: piece.x,
                     y: piece.y,
                     rotation: difficulty === 'easy' ? 0 : normalizeRotation(piece.rotation ?? 0),
+                    flipped: difficulty === 'hell' ? piece.flipped === true : false,
                 }
             })
             return { id: total + index, pieces }
@@ -228,6 +234,36 @@ export class JigsawEngine {
         return true
     }
 
+    /**
+     * 整组左右镜像翻转：保持组视觉包围盒中心为竖轴，中心左右镜像；
+     * 每块 rotation -> -rotation（模 360）、flipped 取反，y 不变。
+     * 只有地狱难度可用；不修改 moves（由场景登记）。
+     */
+    flipGroup(groupId: number): boolean {
+        if (!this.flipEnabled) {
+            return false
+        }
+        const group = this.getGroup(groupId)
+        if (!group) {
+            return false
+        }
+        const bounds = this.getGroupBounds(group)
+        const pivotX = bounds.x + bounds.width / 2
+        for (const placed of group.pieces) {
+            const piece = this.board.pieces[placed.id]
+            if (!piece) {
+                continue
+            }
+            const gridCenter = pieceGridCenter(piece, this.board.cellW, this.board.cellH)
+            const centerX = gridCenter.x + placed.x
+            placed.x = 2 * pivotX - centerX - gridCenter.x
+            placed.rotation = normalizeRotation(-placed.rotation)
+            placed.flipped = !placed.flipped
+        }
+        this.fitFramesToMembers()
+        return true
+    }
+
     bringToTop(groupId: number): void {
         const index = this.groups.findIndex((group) => group.id === groupId)
         if (index < 0 || index === this.groups.length - 1) {
@@ -257,7 +293,7 @@ export class JigsawEngine {
             return null
         }
         const candidate =
-            this.difficulty === 'hard'
+            this.difficulty === 'hard' || this.difficulty === 'hell'
                 ? this.planHardSnap(moving, dragX, dragY, tolerance)
                 : this.planEasySnap(moving, dragX, dragY, tolerance)
         return candidate
@@ -290,7 +326,7 @@ export class JigsawEngine {
             const rotation = normalizeRotation(placed.rotation)
             const shifted = { ...placed, x: placed.x + dragX, y: placed.y + dragY }
             const rect = placedCellRect(piece, shifted, cellW, cellH)
-            const edges = orientedEdges(piece, rotation)
+            const edges = orientedEdges(piece, rotation, placed.flipped)
             const flatSides = EDGE_SIDES.filter((side) => edges[side] === 'flat')
             if (flatSides.length === 0) {
                 continue
@@ -1326,7 +1362,7 @@ export class JigsawEngine {
 
     serializeGroups(): SavedGroup[] {
         return this.groups.map((group) => ({
-            pieces: group.pieces.map((piece) => ({ id: piece.id, x: piece.x, y: piece.y, rotation: piece.rotation })),
+            pieces: group.pieces.map((piece) => ({ id: piece.id, x: piece.x, y: piece.y, rotation: piece.rotation, flipped: piece.flipped })),
         }))
     }
 
@@ -1404,7 +1440,7 @@ export class JigsawEngine {
                 }
                 const rotationA = normalizeRotation(movingPiece.rotation)
                 const gridCenterA = pieceGridCenter(pieceA, cellW, cellH)
-                const edgesA = orientedEdges(pieceA, rotationA)
+                const edgesA = orientedEdges(pieceA, rotationA, movingPiece.flipped)
                 const sizeA = orientedCellSize(rotationA, cellW, cellH)
                 for (const anchorPiece of anchorGroup.pieces) {
                     const pieceB = this.board.pieces[anchorPiece.id]
@@ -1414,7 +1450,7 @@ export class JigsawEngine {
                     const rotationB = normalizeRotation(anchorPiece.rotation)
                     const gridCenterB = pieceGridCenter(pieceB, cellW, cellH)
                     const centerB = { x: gridCenterB.x + anchorPiece.x, y: gridCenterB.y + anchorPiece.y }
-                    const edgesB = orientedEdges(pieceB, rotationB)
+                    const edgesB = orientedEdges(pieceB, rotationB, anchorPiece.flipped)
                     const sizeB = orientedCellSize(rotationB, cellW, cellH)
                     for (const sideA of EDGE_SIDES) {
                         const sideB = oppositeSide(sideA)
@@ -1474,7 +1510,7 @@ export class JigsawEngine {
                 }
                 stationary.push({
                     rect: placedCellRect(piece, placed, cellW, cellH),
-                    edges: orientedEdges(piece, normalizeRotation(placed.rotation)),
+                    edges: orientedEdges(piece, normalizeRotation(placed.rotation), placed.flipped),
                 })
             }
         }
@@ -1485,7 +1521,7 @@ export class JigsawEngine {
             }
             const shifted: PlacedPiece = { ...placed, x: placed.x + shiftX, y: placed.y + shiftY }
             const rectA = placedCellRect(pieceA, shifted, cellW, cellH)
-            const edgesA = orientedEdges(pieceA, normalizeRotation(shifted.rotation))
+            const edgesA = orientedEdges(pieceA, normalizeRotation(shifted.rotation), shifted.flipped)
             for (const other of stationary) {
                 const overlapW = Math.min(rectA.x + rectA.width, other.rect.x + other.rect.width) - Math.max(rectA.x, other.rect.x)
                 const overlapH = Math.min(rectA.y + rectA.height, other.rect.y + other.rect.height) - Math.max(rectA.y, other.rect.y)
@@ -1528,6 +1564,7 @@ export class JigsawEngine {
         return this.groups[0].pieces.every(
             (piece) =>
                 normalizeRotation(piece.rotation) === 0 &&
+                piece.flipped !== true &&
                 Math.abs(piece.x - first.x) < CORRECT_EPSILON &&
                 Math.abs(piece.y - first.y) < CORRECT_EPSILON,
         )

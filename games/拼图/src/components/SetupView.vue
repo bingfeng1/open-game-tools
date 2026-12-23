@@ -100,7 +100,7 @@ function applyCrop(rect: Rect): void {
                         <div class="difficulty-control">
                             <div class="difficulty-heading">
                                 <span>难度</span>
-                                <small>{{ difficulty === 'easy' ? '慢慢拼，拼对才会连上' : difficulty === 'normal' ? '拼块带旋转，转对方向才能连上' : '可以错拼，进度藏着不显示' }}</small>
+                                <small>{{ difficulty === 'easy' ? '慢慢拼，拼对才会连上' : difficulty === 'normal' ? '拼块带旋转，转对方向才能连上' : difficulty === 'hell' ? '随机翻面，翻回正面才算完成' : '可以错拼，进度藏着不显示' }}</small>
                             </div>
                             <div class="difficulty-options" role="radiogroup" aria-label="难度">
                                 <button
@@ -135,6 +135,17 @@ function applyCrop(rect: Rect): void {
                                 >
                                     <strong>困难</strong>
                                     <small>可错误咬合，带旋转，隐藏进度</small>
+                                </button>
+                                <button
+                                    class="difficulty-option"
+                                    :class="{ 'is-active': difficulty === 'hell' }"
+                                    type="button"
+                                    role="radio"
+                                    :aria-checked="difficulty === 'hell'"
+                                    @click="difficulty = 'hell'"
+                                >
+                                    <strong>地狱</strong>
+                                    <small>困难规则 + 随机翻转，翻回正面才完成</small>
                                 </button>
                             </div>
                         </div>

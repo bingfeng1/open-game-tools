@@ -57,10 +57,19 @@ export function oppositeSide(side: EdgeSide): EdgeSide {
     return ({ top: 'bottom', bottom: 'top', left: 'right', right: 'left' } as const)[side]
 }
 
-export function orientedEdges(piece: PieceGeometry, rotation: Rotation): Record<EdgeSide, EdgePolarity> {
+/** 左右镜像（翻面）对边方向的作用：上/下不变，左/右互换。 */
+export function mirrorSide(side: EdgeSide): EdgeSide {
+    return side === 'left' ? 'right' : side === 'right' ? 'left' : side
+}
+
+export function orientedEdges(
+    piece: PieceGeometry,
+    rotation: Rotation,
+    flipped = false,
+): Record<EdgeSide, EdgePolarity> {
     const result = {} as Record<EdgeSide, EdgePolarity>
     for (const side of EDGE_SIDES) {
-        result[rotateSide(side, rotation)] = piece.edges[side]
+        result[rotateSide(flipped ? mirrorSide(side) : side, rotation)] = piece.edges[side]
     }
     return result
 }
@@ -77,7 +86,15 @@ export function placedCenter(piece: PieceGeometry, placed: PlacedPiece, cellW: n
 /** 拼块完整视觉包围盒（含凸耳）经过旋转后的世界 AABB。 */
 export function placedVisualBounds(piece: PieceGeometry, placed: PlacedPiece, cellW: number, cellH: number): Rect {
     const gridCenter = pieceGridCenter(piece, cellW, cellH)
-    const rotated = rotateRectAround(piece.bbox, gridCenter, normalizeRotation(placed.rotation))
+    const source = placed.flipped
+        ? {
+              x: 2 * gridCenter.x - (piece.bbox.x + piece.bbox.width),
+              y: piece.bbox.y,
+              width: piece.bbox.width,
+              height: piece.bbox.height,
+          }
+        : piece.bbox
+    const rotated = rotateRectAround(source, gridCenter, normalizeRotation(placed.rotation))
     return { x: rotated.x + placed.x, y: rotated.y + placed.y, width: rotated.width, height: rotated.height }
 }
 
@@ -105,14 +122,17 @@ export function placedShapeTransform(
     placed: PlacedPiece,
     cellW: number,
     cellH: number,
-): { x: number; y: number; rotation: Rotation } {
+): { x: number; y: number; rotation: Rotation; scaleX: 1 | -1 } {
     const rotation = normalizeRotation(placed.rotation)
+    const flipped = placed.flipped === true
     const gridCenter = pieceGridCenter(piece, cellW, cellH)
-    const rotatedGridCenter = rotateVector(gridCenter, rotation)
+    const localOrigin = flipped ? { x: -gridCenter.x, y: gridCenter.y } : gridCenter
+    const rotatedGridCenter = rotateVector(localOrigin, rotation)
     return {
         x: gridCenter.x + placed.x - rotatedGridCenter.x,
         y: gridCenter.y + placed.y - rotatedGridCenter.y,
         rotation,
+        scaleX: flipped ? -1 : 1,
     }
 }
 

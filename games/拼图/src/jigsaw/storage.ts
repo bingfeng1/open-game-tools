@@ -164,7 +164,12 @@ function normalizeSession(value: unknown): SavedSession | null {
         if (typeof value.id !== 'string' || value.id.length === 0) {
             return null
         }
-        if (value.difficulty !== 'easy' && value.difficulty !== 'normal' && value.difficulty !== 'hard') {
+        if (
+            value.difficulty !== 'easy' &&
+            value.difficulty !== 'normal' &&
+            value.difficulty !== 'hard' &&
+            value.difficulty !== 'hell'
+        ) {
             return null
         }
         if (!value.groups.every(isSavedGroupV5) || !Array.isArray(value.frames) || !value.frames.every(isPuzzleFrame)) {
@@ -173,7 +178,11 @@ function normalizeSession(value: unknown): SavedSession | null {
         if (value.blindMode !== undefined && typeof value.blindMode !== 'boolean') {
             return null
         }
-        return { ...value, blindMode: value.blindMode === true } as unknown as SavedSession
+        return {
+            ...value,
+            groups: withDefaultRotation(value.groups as SavedGroup[]),
+            blindMode: value.blindMode === true,
+        } as unknown as SavedSession
     }
     if (value.version === 4) {
         if (typeof value.id !== 'string' || value.id.length === 0) {
@@ -319,6 +328,7 @@ function withDefaultRotation(groups: SavedGroup[]): SavedGroup[] {
         pieces: group.pieces.map((piece) => ({
             ...piece,
             rotation: normalizeRotation(piece.rotation ?? 0),
+            flipped: piece.flipped === true,
         })),
     }))
 }
@@ -327,7 +337,11 @@ function isSavedGroupV5(value: unknown): value is SavedGroup {
     if (!isSavedGroupV2(value)) {
         return false
     }
-    return value.pieces.every((piece) => isRotation((piece as { rotation?: unknown }).rotation))
+    return value.pieces.every(
+        (piece) =>
+            isRotation((piece as { rotation?: unknown }).rotation) &&
+            (piece.flipped === undefined || typeof piece.flipped === 'boolean'),
+    )
 }
 
 function isSavedGroupV2(value: unknown): value is SavedGroup {

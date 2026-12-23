@@ -41,7 +41,7 @@ const EDGE_TEMPLATE: ReadonlyArray<readonly [number, number]> = [
  */
 export function createBoardGeometry(options: BoardOptions): BoardGeometry {
     const { seed, cols, rows, width, height } = options
-    const uniform = (options.difficulty ?? 'easy') === 'hard'
+    const uniform = options.difficulty === 'hard' || options.difficulty === 'hell'
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1) {
         throw new Error('拼图行列无效')
     }

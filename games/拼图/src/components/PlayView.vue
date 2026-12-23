@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { difficultyLabel, formatTime } from '../jigsaw/format'
+import { difficultyLabel, formatTime, hidesProgress } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
 import type { Difficulty, EngineSnapshot, MinimapGeometry, PaneId, PaneViewports, Point, Rect, SaveState } from '../jigsaw/types'
 import FrameDrawOverlay from './FrameDrawOverlay.vue'
@@ -137,7 +137,7 @@ defineExpose({ getCanvasHost })
                         </span>
                     </div>
 
-                    <div v-if="difficulty !== 'hard'" class="progress-block">
+                    <div v-if="!hidesProgress(difficulty)" class="progress-block">
                         <div class="progress-copy">
                             <span>拼合进度</span>
                             <strong>{{ progressPercent }}%</strong>
@@ -199,7 +199,7 @@ defineExpose({ getCanvasHost })
                         <button
                             class="tool-button tool-button--rotate"
                             type="button"
-                            title="旋转选中的拼图组（右键/中键单击顺时针 90°，Shift+右键/双击中键逆时针，R 快捷键）"
+                            title="旋转选中的拼图组（右键单击/→/D 顺时针，中键单击/←/A 逆时针；双击右键/中键或 ↑↓/W/S 翻转，仅地狱）"
                             aria-label="旋转选中的拼图组"
                             :disabled="!canRotate"
                             @click="emit('rotate-selected', $event.shiftKey ? -1 : 1)"
@@ -299,8 +299,9 @@ defineExpose({ getCanvasHost })
                     />
                     <div class="play-tip">
                         <svg class="icon"><use href="#i-spark" /></svg>
-                        <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就能连上 · 右键/中键单击或 R 顺时针，Shift+右键/双击中键逆时针 · 左键双击拆片</span>
-                        <span v-else-if="difficulty === 'normal'">拖动拼块 · 相邻且朝向一致才会吸合 · 右键/中键单击或 R 顺时针，Shift+右键/双击中键逆时针 · 左键双击拆片</span>
+                        <span v-if="difficulty === 'hell'">拖动拼块 · 凸凹相合就能连上 · ←/A 逆转，→/D 顺转，↑↓/W/S 翻转 · 右键/中键双击也可翻转 · 翻回正面才完成</span>
+                        <span v-else-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就能连上 · ←/A 逆转，→/D 顺转 · 右键单击顺转/中键单击逆转 · 左键双击拆片</span>
+                        <span v-else-if="difficulty === 'normal'">拖动拼块 · 相邻且朝向一致才会吸合 · ←/A 逆转，→/D 顺转 · 右键单击顺转/中键单击逆转 · 左键双击拆片</span>
                         <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
                     </div>
                     <div class="zoom-tools" aria-label="视图控制">

@@ -51,7 +51,7 @@ export function getWorkspacePaneBoundaryX(board: BoardGeometry): number {
  * 画框保持在左侧（世界原点），所有拼块都在画框右边，不再从四周环绕。
  * 槽位由图片、边界尺寸和片数决定，同一 seed 的结果完全一致。
  */
-export function createScatteredGroups(board: BoardGeometry, seed: number, rotate = false): PuzzleGroup[] {
+export function createScatteredGroups(board: BoardGeometry, seed: number, rotate = false, flip = false): PuzzleGroup[] {
     const rng = createRng((seed ^ SCATTER_SEED_SALT) >>> 0)
     const total = board.pieces.length
     const { gap, slotW, slotH, regionGap } = getScatterMetrics(board)
@@ -63,6 +63,7 @@ export function createScatteredGroups(board: BoardGeometry, seed: number, rotate
     const rotations: Rotation[] = rotate
         ? pieceOrder.map(() => ROTATIONS[Math.floor(rng() * ROTATIONS.length)] ?? 0)
         : pieceOrder.map(() => 0)
+    const flippedStates: boolean[] = flip ? pieceOrder.map(() => rng() < 0.5) : pieceOrder.map(() => false)
 
     return pieceOrder.map((pieceId, index) => {
         const piece = board.pieces[pieceId]
@@ -82,6 +83,7 @@ export function createScatteredGroups(board: BoardGeometry, seed: number, rotate
                     x: slotCenterX - gridCenterX,
                     y: slotCenterY - gridCenterY,
                     rotation: rotations[index] ?? 0,
+                    flipped: flippedStates[index] ?? false,
                 },
             ],
         }

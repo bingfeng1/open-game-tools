@@ -69,6 +69,9 @@ export function useJigsawGame(options: GameComposableOptions) {
     const blindMode = ref(false)
     const frameRenameDialog = ref<{ frameId: number; name: string } | null>(null)
     const canRotateSelected = computed(() => difficulty.value !== 'easy' && !complete.value && selectedGroupId.value !== null)
+    const canFlipSelected = computed(
+        () => difficulty.value === 'hell' && !complete.value && selectedGroupId.value !== null,
+    )
 
     const {
         toast,
@@ -469,6 +472,15 @@ export function useJigsawGame(options: GameComposableOptions) {
         runtime.scene.rotateGroup(selectedGroupId.value, direction)
     }
 
+    /** 翻转当前选中的拼图组（左右镜像）；仅地狱难度有效。 */
+    function handleFlipSelected(): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value || difficulty.value !== 'hell' || selectedGroupId.value === null) {
+            return
+        }
+        runtime.scene.flipGroup(selectedGroupId.value)
+    }
+
     function handleCreateFrame(rect: Rect): void {
         const runtime = active
         if (!runtime?.scene || complete.value) {
@@ -759,6 +771,8 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleCreateFrame,
         handleRotateSelected,
         canRotateSelected,
+        handleFlipSelected,
+        canFlipSelected,
         frameRenameDialog,
         confirmFrameRename,
         cancelFrameRename,

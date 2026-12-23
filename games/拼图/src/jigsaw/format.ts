@@ -35,9 +35,12 @@ export function difficultyLabel(difficulty: Difficulty): string {
     if (difficulty === 'normal') {
         return '普通模式'
     }
+    if (difficulty === 'hell') {
+        return '地狱模式'
+    }
     return '困难模式'
 }
 
 export function hidesProgress(difficulty: Difficulty): boolean {
-    return difficulty === 'hard'
+    return difficulty === 'hard' || difficulty === 'hell'
 }

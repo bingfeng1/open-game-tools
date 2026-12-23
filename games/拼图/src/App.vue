@@ -52,6 +52,8 @@ const {
     handleCreateFrame,
     handleRotateSelected,
     canRotateSelected,
+    handleFlipSelected,
+    canFlipSelected,
     frameRenameDialog,
     confirmFrameRename,
     cancelFrameRename,
@@ -97,22 +99,41 @@ function isEditableElement(target: EventTarget | null): boolean {
     return target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
 }
 
-/** 拼图中按 R 顺时针旋转当前选中组；Shift+R 逆时针。输入控件/浮层/简单模式忽略。 */
+/**
+ * 拼图快捷键：←/A 逆时针、→/D 顺时针旋转选中组；↑/↓/W/S 左右镜像翻转（仅地狱）。
+ * 输入控件、弹层、未选中组、按键重复都忽略；R 不再是快捷键。
+ */
 function handleKeydown(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
         return
     }
-    if (event.key.toLowerCase() !== 'r' || screen.value !== 'play' || loadingImage.value) {
+    if (screen.value !== 'play' || loadingImage.value) {
+        return
+    }
+    const key = event.key
+    const code = event.code
+    const rotateLeft = key === 'ArrowLeft' || code === 'KeyA'
+    const rotateRight = key === 'ArrowRight' || code === 'KeyD'
+    const flip = key === 'ArrowUp' || key === 'ArrowDown' || code === 'KeyW' || code === 'KeyS'
+    if (!rotateLeft && !rotateRight && !flip) {
         return
     }
     if (isEditableElement(event.target) || document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return
+    }
+    if (flip) {
+        if (!canFlipSelected.value) {
+            return
+        }
+        event.preventDefault()
+        handleFlipSelected()
         return
     }
     if (!canRotateSelected.value) {
         return
     }
     event.preventDefault()
-    handleRotateSelected(event.shiftKey ? -1 : 1)
+    handleRotateSelected(rotateRight ? 1 : -1)
 }
 
 onMounted(() => {

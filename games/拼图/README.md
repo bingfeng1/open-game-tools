@@ -178,7 +178,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 ## 手工验收基线（改动相关时逐项走）
 
 - 6 / 32 / 300 片能开局；左栏画框、右栏待拼区完整显示；两栏可独立缩放/平移；内容小于可视区时可在 16px 边距内左右/上下移动并停住；放大后可滚动，缩小仍可边距内移动。
-- 难度与旋转：设置页三档可选；普通/困难开局随机朝向；简单不能旋转；右键/Shift+右键/R/按钮/中键单击顺时针、双击中键或 Shift+R 逆时针；左键选中明显外发光；普通仅正确相邻且同朝向吸附，困难旋转后凹凸相合可错误吸附；旋转计步，整体拼好但未转正不结算，转正后完成；刷新后 rotation/moves 恢复；旧 v4 存档能当作简单正常继续。
+- 难度与旋转：设置页四档可选（简单/普通/困难/地狱）；普通/困难/地狱开局随机朝向；地狱还随机镜像部分拼块；简单不能旋转；右键单击顺转（Shift 右键逆转）、中键单击逆转、双击右键/中键翻转（仅地狱）、←/A 逆转、→/D 顺转、↑/W/↓/S 翻转（仅地狱），R 不再是快捷键；左键选中明显外发光；普通仅正确相邻且同朝向吸附，困难/地狱旋转后凹凸相合可错误吸附；旋转/翻转计步，整体拼好但未转正或仍有反面不结算；刷新后 rotation/flipped/moves 恢复；旧 v4 存档能当作简单正常继续。
 - 画框吸附：将单独上边块转到 90° 拖到左栏右边框中段，保持 90° 吸到右边框、沿边位置不再变；将左上角块转到 90° 拖到右上角附近，吸到右上角；没转的角块只靠近一条边不应吸；整组内任一边块符合也应带着整组一起吸；简单/普通/困难都能用；贴合后拖动仍可分开；完成仍要求转正。
 - 分块上限：边角标记默认关闭；设置页按当前图片工作分辨率显示并限制最高片数（44px 最短边、全局 1000），1920×1080 最高 1000、960×541 最高 252、100×100 最少 6；改变图片/裁剪后上限和推荐刷新。
 - 右栏拼图拖过中线：预览跨栏可见；落左栏可吸附/合并，落右栏回空位；落在分隔线时整组自动进正确栏且不压线；走错区域松手取消。拖完两栏相机不动。
@@ -210,3 +210,13 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - `scene.setReferenceOpacity(opacity)` 设置 `referenceImage.opacity(clamp01)` 与 `visible(opacity>0)`；0% 即隐藏。默认 38%。
 - PlayView 顶栏“参考图”按钮移除；左栏“拼图板”标签右侧新增 `.reference-control`（图标 + 参考图 + range 0–100 step1 + 输出百分比/关闭），用 `@input` emit `reference-opacity`；左栏 pane 的 aria-hidden 移除外层、仅保留给“拼图板”标签，使 range 可访问。滑块在 workspace overlay 内 `pointer-events:auto`，并阻止 pointerdown/mousedown 冒泡，不影响画布拖动。
 - 验证：vue-tsc 通过；浏览器自动化仍因环境挂起未实测（人工验收滑块拖动即时变透明度、0% 隐藏、盲拼禁用、左栏拖动不受影响）。
+
+### 2026-12-23 增量：地狱难度、随机翻转与鼠标/键盘重映射
+
+- 难度 `hell`：继承困难（outline.ts 的 uniform 对 hard/hell；engine.planSnap 对 hard/hell 走 planHardSnap，隐藏进度 `hidesProgress`）；`JigsawEngine.create` 传 `flip = hell` 给 `createScatteredGroups(board,seed,rotate,flip)`，在旋转随机数之后按 seed 赋约 50% `flipped`。
+- `types.ts`：`Difficulty` 加 hell、`PlacedPiece.flipped` 必填、`SavedPiecePlacement.flipped?`。`rotation.ts`：`mirrorSide`、`orientedEdges(piece,rotation,flipped)`、`placedVisualBounds` 镜像、`placedShapeTransform` 返回 `scaleX`；scene `createPieceShape` 设 scaleX，`applyPlacementsToShapes` 使用完整 transform。
+- `engine.ts`：`flipEnabled`、`flipGroup`（pivot=视觉包围盒中心，x 镜像、y 不变，rotation 取负、flipped 取反）；`isArrangementCorrect` 要求 `flipped !== true`；restore/serialize 携带 flipped；`planHardSnap`/`canPlace`/`planFrameSnap` 传给 `orientedEdges`。`scene.flipGroup` 计 1 步、启动计时、`onAction('flip')`；`SceneAction` 加 `flip`。
+- 鼠标：`pendingMouseAction`（取代 pendingMiddleRotate）统一处理右键/中键；mousedown button1/2 进入 `handleMouseAction`；右键单击顺时针（Shift+右键逆时针别名），中键单击逆时针；同键同组 300ms 内再次按下取消单击并 `performMouseFlip`（仅 hell）；单击延迟 280ms；右键 `contextmenu` 只 preventDefault，不再旋转；非 hell 双击不动作。左键 dblclick 仅 button=0 才拆片。
+- 键盘：App `handleKeydown` 移除 R；←/A 逆时针、→/D 顺时针，↑/↓/W/S 翻转；忽略输入/浮层/重复/无选中；composable 新增 `canFlipSelected`、`handleFlipSelected`（仅 hell）。PlayView 提示与旋转按钮 title 更新；SetupView 四档（2×2 网格）。
+- 存档 v5：difficulty allow hell；`isSavedGroupV5` 校验可选 flipped bool；`normalizeSession` v5 和 `withDefaultRotation` 补 `flipped: piece.flipped === true`。
+- 验证：临时纯模型自测通过——hell 初始有翻转且与 hard 同 seed 旋转一致、非 hell flipGroup 拒绝、非翻转/翻转×0/90/180/270 的 shape 坐标与 F+旋转公式一致、flipped 视觉 bbox 镜像、orientedEdges 左右互换、整组翻转 round-trip、完成需 flipped=false、flip 序列化、旋转 90°+镜像的正确相邻在 hardSnap 可吸；`vue-tsc` 通过。浏览器自动化在之前会话中挂起，本次未做浏览器实测；人工重点验收：地狱镜像外观、右键双击/中键双击翻转（不触发单击旋转/拆片）、方向键/WASD、选中发光仍正常。
