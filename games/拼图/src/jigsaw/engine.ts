@@ -455,6 +455,26 @@ export class JigsawEngine {
      * 移到所有现有范围右侧的空位。返回被移动的组 id；没有重叠时返回空数组。
      */
     spreadOverlappingGroups(): number[] {
+        return this.spreadOverlappingGroupsInternal(null)
+    }
+
+    /**
+     * 只处理某个命名分组框内部成员之间的重叠；框外拼图不参与检测，也不会被移出。
+     * 没有命名分组、成员不足两个、或成员之间没有重叠时返回空数组。
+     */
+    spreadOverlappingGroupsInFrame(frameId: number): number[] {
+        const frame = this.getFrame(frameId)
+        if (!frame) {
+            return []
+        }
+        const allowedGroupIds = new Set(this.memberGroupIdsInRect(frame))
+        if (allowedGroupIds.size < 2) {
+            return []
+        }
+        return this.spreadOverlappingGroupsInternal(allowedGroupIds)
+    }
+
+    private spreadOverlappingGroupsInternal(allowedGroupIds: Set<number> | null): number[] {
         const { cellW, cellH } = this.board
         const adjacency = new Map<number, Set<number>>()
         for (const group of this.groups) {
@@ -462,12 +482,16 @@ export class JigsawEngine {
         }
         for (let i = 0; i < this.groups.length; i += 1) {
             const a = this.groups[i]
-            if (!a) {
+            if (!a || (allowedGroupIds && !allowedGroupIds.has(a.id))) {
                 continue
             }
             for (let j = i + 1; j < this.groups.length; j += 1) {
                 const b = this.groups[j]
-                if (!b || !this.groupsOverlapByCells(a, b)) {
+                if (
+                    !b ||
+                    (allowedGroupIds && !allowedGroupIds.has(b.id)) ||
+                    !this.groupsOverlapByCells(a, b)
+                ) {
                     continue
                 }
                 adjacency.get(a.id)?.add(b.id)
@@ -478,7 +502,10 @@ export class JigsawEngine {
         const visited = new Set<number>()
         const toMoveIds = new Set<number>()
         for (const group of this.groups) {
-            if (visited.has(group.id)) {
+            if (
+                visited.has(group.id) ||
+                (allowedGroupIds && !allowedGroupIds.has(group.id))
+            ) {
                 continue
             }
             visited.add(group.id)

@@ -13,6 +13,7 @@ export interface SceneCallbacks {
     onViewportChange: (viewport: Rect) => void
     onFrameRenameRequest: (frameId: number, name: string) => void
     onFrameDeleteRequest: (frameId: number) => void
+    onFrameSpreadRequest: (frameId: number) => void
 }
 
 interface FrameView {
@@ -143,14 +144,25 @@ export class PuzzleScene {
     }
 
     /**
-     * 把互相压住的拼图组移到右侧空位，再重新适配视野。
+     * 把全场互相压住的拼图组移开，再重新适配视野。
      * 返回移动的组数；没有重叠返回 0；吸附动画/场景销毁期间返回 null。
      */
     spreadOverlaps(): number | null {
         if (this.busy || this.destroyed) {
             return null
         }
-        const movedGroupIds = this.engine.spreadOverlappingGroups()
+        return this.finishSpread(this.engine.spreadOverlappingGroups())
+    }
+
+    /** 只整理指定命名分组内部的成员；框外拼图不参与，也不影响其他框。 */
+    spreadFrameOverlaps(frameId: number): number | null {
+        if (this.busy || this.destroyed) {
+            return null
+        }
+        return this.finishSpread(this.engine.spreadOverlappingGroupsInFrame(frameId))
+    }
+
+    private finishSpread(movedGroupIds: number[]): number {
         if (movedGroupIds.length === 0) {
             return 0
         }
@@ -246,7 +258,7 @@ export class PuzzleScene {
         })
         const measuredWidth = measure.width()
         measure.destroy()
-        const width = Math.min(230, Math.max(96, measuredWidth + 52))
+        const width = Math.min(320, Math.max(160, measuredWidth + 112))
         const titleBackground = new Konva.Rect({
             width,
             height: FRAME_TITLE_HEIGHT,
@@ -263,7 +275,7 @@ export class PuzzleScene {
         const label = new Konva.Text({
             x: 11,
             y: 6,
-            width: width - 42,
+            width: width - 104,
             height: 16,
             text: frame.name,
             fontSize: 12,
@@ -273,6 +285,47 @@ export class PuzzleScene {
             wrap: 'none',
             ellipsis: true,
             perfectDrawEnabled: false,
+        })
+        const action = new Konva.Group({ x: width - 86, y: 3 })
+        action.add(
+            new Konva.Rect({
+                width: 54,
+                height: 20,
+                cornerRadius: 6,
+                fill: 'rgba(255, 255, 255, 0.16)',
+                stroke: 'rgba(255, 255, 255, 0.22)',
+                strokeWidth: 0.7,
+                perfectDrawEnabled: false,
+            }),
+        )
+        action.add(
+            new Konva.Text({
+                x: 0,
+                y: 4,
+                width: 54,
+                height: 13,
+                align: 'center',
+                text: '去重叠',
+                fontSize: 10.5,
+                fontStyle: '600',
+                fontFamily: '"Noto Sans SC", "Microsoft YaHei", sans-serif',
+                fill: '#f8f3e8',
+                listening: false,
+                perfectDrawEnabled: false,
+            }),
+        )
+        action.on('mousedown', (event: KonvaEventObject<MouseEvent>) => {
+            event.cancelBubble = true
+        })
+        action.on('click', (event: KonvaEventObject<MouseEvent>) => {
+            event.cancelBubble = true
+            if (this.busy || this.destroyed) {
+                return
+            }
+            this.callbacks.onFrameSpreadRequest(frame.id)
+        })
+        action.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
+            event.cancelBubble = true
         })
         const close = new Konva.Group({ x: width - 28, y: 0 })
         close.add(
@@ -305,8 +358,12 @@ export class PuzzleScene {
             }
             this.callbacks.onFrameDeleteRequest(frame.id)
         })
+        close.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
+            event.cancelBubble = true
+        })
         title.add(titleBackground)
         title.add(label)
+        title.add(action)
         title.add(close)
         this.frameLayer.add(title)
 

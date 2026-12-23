@@ -273,6 +273,9 @@ export function useJigsawGame(options: GameComposableOptions) {
                 onFrameDeleteRequest: (frameId) => {
                     handleFrameDeleteRequest(frameId)
                 },
+                onFrameSpreadRequest: (frameId) => {
+                    handleFrameSpread(frameId)
+                },
             })
             minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups, engine.frames)
         } catch (error) {
@@ -374,6 +377,28 @@ export function useJigsawGame(options: GameComposableOptions) {
             return
         }
         showToast(`已将 ${moved} 组重叠的拼图移到空位`)
+    }
+
+    /** 分组标题栏里的独立按钮：只在当前分组框的成员之间移出重叠。 */
+    function handleFrameSpread(frameId: number): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        const frame = runtime.engine.getFrame(frameId)
+        if (!frame) {
+            return
+        }
+        const frameName = frame.name
+        const moved = runtime.scene.spreadFrameOverlaps(frameId)
+        if (moved === null) {
+            return
+        }
+        if (moved === 0) {
+            showToast(`「${frameName}」内没有重叠的拼图`)
+            return
+        }
+        showToast(`已将「${frameName}」内 ${moved} 组重叠的拼图移开`)
     }
 
     function handleCreateFrame(rect: Rect): void {
