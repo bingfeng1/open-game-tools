@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { difficultyLabel, formatTime, hidesProgress } from '../jigsaw/format'
+import { MAX_PIECES } from '../jigsaw/grid'
 import { PRESETS, type PresetDefinition } from '../jigsaw/presets'
 import SavedSessionsOverlay from './SavedSessionsOverlay.vue'
 import type { SavedSummary } from '../jigsaw/session'
@@ -118,7 +119,7 @@ function onDrop(event: DragEvent): void {
 
                             <div class="feature-row" aria-label="特点">
                                 <span><i class="feature-dot"></i>只在本地处理</span>
-                                <span><i class="feature-dot"></i>6–300 片</span>
+                                <span :title="`具体可切片数会按图片分辨率自动限制，最高 ${MAX_PIECES} 片`"><i class="feature-dot"></i>6–{{ MAX_PIECES }} 片</span>
                                 <span><i class="feature-dot"></i>真实咬合轮廓</span>
                             </div>
                         </div>
