@@ -72,6 +72,7 @@ open-game-tools/
 
 ## 与默认不同的约定
 
+- **Git 提交信息使用中文**：提交主题和正文都用中文语句；可以保留 `feat(scope):` 之类的类型前缀，但冒号后的描述必须是中文，除非用户明确要求使用其他语言。此规则适用于本仓库之后的所有提交，避免换会话或换电脑后忘记。
 - **没有测试、ESLint、Prettier、CI**。未经要求不要主动加。
 - **子包的依赖**：每个项目的 `package.json` 只声明 scripts。所有依赖（vue、vite、typescript、vite-plugin-singlefile）都在 **根** `devDependencies` 中，通过 `.npmrc` 的 `shamefully-hoist=true` 提升。**不要**给单个项目安装依赖。
 - **`demo.html` 快照**：若项目有原始的独立 HTML demo（如 `games/恶魔轮盘/demo.html`），它作为参考快照保留。不要删除，不要修改。
