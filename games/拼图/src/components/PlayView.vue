@@ -17,6 +17,9 @@ const props = defineProps<{
     paneViewports: PaneViewports | null
     autoResolveOverlaps: boolean
     canRotate: boolean
+    referenceVisible: boolean
+    edgeMarksVisible: boolean
+    blindMode: boolean
 }>()
 const emit = defineEmits<{
     back: []
@@ -28,6 +31,8 @@ const emit = defineEmits<{
     'spread-overlaps': []
     'toggle-auto-resolve': []
     'rotate-selected': [direction: 1 | -1]
+    'toggle-reference': []
+    'toggle-edge-marks': []
     'minimap-navigate': [point: Point]
     'create-frame': [rect: Rect]
 }>()
@@ -118,7 +123,7 @@ defineExpose({ getCanvasHost })
                         </button>
                         <div class="play-title">
                             <strong>{{ image.title }}</strong>
-                            <span>{{ info?.total ?? 0 }} 片拼图 · {{ difficultyLabel(difficulty) }}</span>
+                            <span>{{ info?.total ?? 0 }} 片拼图 · {{ difficultyLabel(difficulty) }}{{ blindMode ? ' · 盲拼' : '' }}</span>
                         </div>
                         <span class="save-chip" :class="{ 'save-chip--warning': saveState === 'unavailable' }">
                             <i></i>{{ saveLabel }}
@@ -149,6 +154,31 @@ defineExpose({ getCanvasHost })
                         <button class="tool-button" type="button" title="提示一对相邻拼块" aria-label="提示一对相邻拼块" @click="emit('hint')">
                             <svg class="icon"><use href="#i-bulb" /></svg>
                             <span>提示</span>
+                        </button>
+                        <button
+                            class="tool-button tool-button--reference"
+                            :class="{ 'is-active': referenceVisible && !blindMode }"
+                            type="button"
+                            :title="blindMode ? '盲拼模式下不能查看参考图' : referenceVisible ? '隐藏画框内的参考底图' : '在画框内显示半透明参考底图'"
+                            aria-label="参考图开关"
+                            :aria-pressed="referenceVisible && !blindMode"
+                            :disabled="blindMode"
+                            @click="emit('toggle-reference')"
+                        >
+                            <svg class="icon"><use href="#i-image" /></svg>
+                            <span>参考图</span>
+                        </button>
+                        <button
+                            class="tool-button tool-button--marks"
+                            :class="{ 'is-active': edgeMarksVisible }"
+                            type="button"
+                            :title="edgeMarksVisible ? '隐藏边块/角块标记（金色=边块，橙色=角块）' : '标记边块（金色）与角块（橙色）'"
+                            aria-label="边角块标记开关"
+                            :aria-pressed="edgeMarksVisible"
+                            @click="emit('toggle-edge-marks')"
+                        >
+                            <svg class="icon"><use href="#i-edge" /></svg>
+                            <span>边角标记</span>
                         </button>
                         <button
                             class="tool-button tool-button--spread"
@@ -196,7 +226,7 @@ defineExpose({ getCanvasHost })
                             <svg class="icon"><use href="#i-group" /></svg>
                             <span>{{ groupDrawing ? '取消分组' : '新建分组' }}</span>
                         </button>
-                        <button class="tool-button" type="button" title="查看完整原图" aria-label="查看完整原图" @click="showOriginal = true">
+                        <button class="tool-button" type="button" :title="blindMode ? '盲拼模式下不能查看原图' : '查看完整原图'" :aria-label="blindMode ? '盲拼模式下不能查看原图' : '查看完整原图'" :disabled="blindMode" @click="showOriginal = true">
                             <svg class="icon"><use href="#i-eye" /></svg>
                             <span>原图</span>
                         </button>

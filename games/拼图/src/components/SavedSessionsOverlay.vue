@@ -45,7 +45,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
                         </span>
                         <span class="saved-row-info">
                             <strong>{{ session.title }}</strong>
-                            <span>{{ session.total }} 片 · {{ difficultyLabel(session.difficulty) }}</span>
+                            <span>{{ session.total }} 片 · {{ difficultyLabel(session.difficulty) }}{{ session.blindMode ? ' · 盲拼' : '' }}</span>
                             <small>
                                 <template v-if="session.difficulty !== 'hard'">
                                     完成 {{ Math.round(session.progress * 100) }}% ·

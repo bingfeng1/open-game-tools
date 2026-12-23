@@ -176,3 +176,14 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - 顶栏“移出重叠”只整理当前激活栏；自动整理开启后已有重叠分别清理，之后拖动只检查本次移动组；分组框/框选/标题栏拖动不跨栏；小地图两栏视口高亮。
 - 点选/拆分/合并/提示/计时/步数/保存/继续/重新打散/复制粘贴截图不回归；1024px 宽度分栏可用，分隔条拖动/双击复位正常。
 - 只把源码、spec/plan、文档和由 `pnpm run build:拼图` 生成的 `result/拼图/index.html` 一起提交；不要动用户自己的 `.opencode.json` / `opencode.jsonc`。
+
+### 2026-12-23 增量：参考图、边角标记、盲拼、裁剪与完成卡片
+
+- 场景：`referenceImage` 是左栏 `pieceCamera` 中画框上的半透明 `Konva.Image`，`setReferenceVisible` 切换；默认 visible，`composable` 在场景启动后按 `!blindMode && referenceVisible` 设置。`pieceMarkers` 为每个边/角块加的 `Konva.Circle`（`edgeMarkKind`：同时有横/竖直边为角块橙色，否则边块金色），设置 `edgeMarker` 属性让 `sceneAppearance.applyGroupStyle` 和位图缓存循环跳过；`applyPlacementsToShapes` 按格心更新标记位置；`setEdgeMarksVisible` 切换可见；拆片时销毁旧标记，重建新组时重建。
+- 盲拼：`blindMode` 是设置页独立 `defineModel`，`LaunchOptions/ActiveRuntime` 携带并在新建、继续、重新打散、再拼一次中保留；`useJigsawGame` 的三个辅助开关为 `referenceVisible`（默认 true）、`edgeMarksVisible`（默认 true）、`blindMode`（默认 false）；PlayView 在盲拼时禁用参考图/原图并显示盲拼标题；`SavedSession.blindMode` 写入 v5，`normalizeSession` 对同版本缺失字段补 false。
+- 裁剪：`image.cropLoadedImage(image, rect)` 在工作画布上裁剪、重新编码 Blob 并返回 `kind:'custom'`；`usePuzzleImage.cropImage` 复用加载态/错误与 `enterSetup` 重算推荐；SetupView 的裁剪入口打开 `ImageCropOverlay`，emit `crop-image` → App → `cropImage`。裁剪结果可正常存档/继续。
+- 完成卡片：`jigsaw/completionCard.ts` 的 `createCompletionCardBlob`/`saveCompletionCard` 用 Canvas 生成 1200×1460 PNG 并下载；ResultOverlay 接收 `difficulty`/`blindMode`，按钮保存并显示局部错误。
+- 样式：窄屏 `@media (max-width:1200px)` 隐藏 `.play-tools .tool-button > span`，新增参考图/边角标记按钮、裁剪浮层、盲拼开关、完成卡片错误样式。新工具按钮都依赖 title/aria-label。
+- 验证：普通 6 片 + 裁剪后自定义图片：参考底图默认显示（截图确认），金/橙边角圆点可见，参考图/边角标记按钮切换状态正确；盲拼普通开局标题“普通模式 · 盲拼”、画框空白、参考图/原图按钮禁用，存档摘要显示盲拼；裁剪拖动约 50% 区域后得到 960×541 新图/Blob，推荐片数刷新；注入已完成的盲拼存档进入结算后点击“保存完成卡片”，生成并下载 1,998,848 字节的 1200×1460 PNG，成功卡片标题含“普通模式 · 盲拼模式 · 6 片”；1024px 下工具标签隐藏且工具栏右缘 1008px 未溢出。
+
+后续方案：[不规则拼块（暂未实现）](../../docs/superpowers/specs/2026-12-23-jigsaw-irregular-pieces-proposal.md)

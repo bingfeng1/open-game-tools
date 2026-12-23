@@ -31,6 +31,7 @@ const {
     completion,
     chooseFile,
     choosePreset,
+    cropImage,
     leaveSetupToHome,
     handleStartFromSetup,
     handleContinue,
@@ -43,6 +44,11 @@ const {
     handleSpreadOverlaps,
     autoResolveOverlaps,
     handleToggleAutoResolve,
+    referenceVisible,
+    edgeMarksVisible,
+    blindMode,
+    handleToggleReference,
+    handleToggleEdgeMarks,
     handleCreateFrame,
     handleRotateSelected,
     canRotateSelected,
@@ -137,8 +143,10 @@ onBeforeUnmount(() => {
             v-else-if="screen === 'setup' && setupImage"
             v-model:target-count="targetCount"
             v-model:difficulty="difficulty"
+            v-model:blind-mode="blindMode"
             :image="setupImage"
             @back="leaveSetupToHome"
+            @crop-image="cropImage"
             @start="handleStartFromSetup"
         />
         <PlayView
@@ -151,6 +159,9 @@ onBeforeUnmount(() => {
             :pane-viewports="paneViewports"
             :auto-resolve-overlaps="autoResolveOverlaps"
             :can-rotate="canRotateSelected"
+            :reference-visible="referenceVisible"
+            :edge-marks-visible="edgeMarksVisible"
+            :blind-mode="blindMode"
             :elapsed-ms="elapsedMs"
             :save-state="saveState"
             @back="handleBackToSetup"
@@ -158,6 +169,8 @@ onBeforeUnmount(() => {
             @spread-overlaps="handleSpreadOverlaps"
             @toggle-auto-resolve="handleToggleAutoResolve"
             @rotate-selected="handleRotateSelected"
+            @toggle-reference="handleToggleReference"
+            @toggle-edge-marks="handleToggleEdgeMarks"
             @minimap-navigate="handleMinimapNavigate"
             @create-frame="handleCreateFrame"
             @reshuffle="handleReshuffle"
@@ -193,6 +206,8 @@ onBeforeUnmount(() => {
                 v-if="complete && completion && setupImage"
                 :image="setupImage"
                 :result="completion"
+                :difficulty="difficulty"
+                :blind-mode="blindMode"
                 @replay="handleReplay"
                 @change-image="handleFinishToNewImage"
             />

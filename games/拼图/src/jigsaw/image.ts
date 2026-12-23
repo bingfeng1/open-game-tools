@@ -1,4 +1,5 @@
 import type { PresetDefinition } from './presets'
+import type { Rect } from './types'
 
 export const MAX_FILE_BYTES = 30 * 1024 * 1024
 export const MAX_PIXELS = 60_000_000
@@ -79,6 +80,39 @@ export async function loadSavedCustomImage(blob: Blob, name: string): Promise<Lo
         width: normalized.width,
         height: normalized.height,
         canvas: normalized.canvas,
+        previewUrl: URL.createObjectURL(blob),
+        ownsPreviewUrl: true,
+        blob,
+    }
+}
+
+/** 把当前工作图按画布像素矩形裁剪，重新编码并返回新的自定义图片（可用于预设或上传图）。 */
+export async function cropLoadedImage(image: LoadedImage, rect: Rect): Promise<LoadedImage> {
+    const source = image.canvas
+    const left = Math.max(0, Math.min(source.width - 1, Math.round(rect.x)))
+    const top = Math.max(0, Math.min(source.height - 1, Math.round(rect.y)))
+    const width = Math.max(1, Math.min(source.width - left, Math.round(rect.width)))
+    const height = Math.max(1, Math.min(source.height - top, Math.round(rect.height)))
+    if (width < 16 || height < 16) {
+        throw new Error('裁剪范围太小，请至少保留 16×16 像素')
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) {
+        throw new Error('浏览器不支持画布裁剪')
+    }
+    context.drawImage(source, left, top, width, height, 0, 0, width, height)
+    const blob = await encodeNormalizedImage(canvas)
+    return {
+        kind: 'custom',
+        title: image.title,
+        originalWidth: width,
+        originalHeight: height,
+        width,
+        height,
+        canvas,
         previewUrl: URL.createObjectURL(blob),
         ownsPreviewUrl: true,
         blob,

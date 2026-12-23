@@ -1,8 +1,9 @@
 import { ref, shallowRef } from 'vue'
 import { describeError } from '../jigsaw/format'
 import { recommendTarget } from '../jigsaw/grid'
-import { loadCustomFile, loadPreset, releaseImagePreview, type LoadedImage } from '../jigsaw/image'
+import { cropLoadedImage, loadCustomFile, loadPreset, releaseImagePreview, type LoadedImage } from '../jigsaw/image'
 import type { PresetDefinition } from '../jigsaw/presets'
+import type { Rect } from '../jigsaw/types'
 
 interface PuzzleImageOptions {
     canChoose: () => boolean
@@ -67,6 +68,23 @@ export function usePuzzleImage(options: PuzzleImageOptions) {
         }
     }
 
+    async function cropImage(rect: Rect): Promise<void> {
+        const current = setupImage.value
+        if (loadingImage.value || !current) {
+            return
+        }
+        loadingImage.value = true
+        loadingLabel.value = '正在裁剪图片…'
+        try {
+            enterSetup(await cropLoadedImage(current, rect))
+        } catch (error) {
+            options.onError(describeError(error))
+        } finally {
+            loadingImage.value = false
+            loadingLabel.value = ''
+        }
+    }
+
     function forgetImage(): void {
         const image = setupImage.value
         setupImage.value = null
@@ -85,6 +103,7 @@ export function usePuzzleImage(options: PuzzleImageOptions) {
         loadingLabel,
         chooseFile,
         choosePreset,
+        cropImage,
         adoptImage,
         forgetImage,
         dispose,

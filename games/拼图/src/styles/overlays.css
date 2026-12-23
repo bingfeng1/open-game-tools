@@ -293,6 +293,7 @@
 
 .result-actions {
     display: flex;
+    flex-wrap: wrap;
     grid-area: actions;
     align-items: center;
     justify-content: flex-end;
@@ -584,4 +585,87 @@
 
 .frame-name-card .confirm-actions {
     margin-top: 21px;
+}
+
+.crop-card {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: min(94vw, 920px);
+    max-height: 92vh;
+    padding: 24px;
+    border: 1px solid rgba(125, 91, 53, 0.18);
+    border-radius: 24px;
+    color: #3b342b;
+    background: #f7f0e4;
+    box-shadow: 0 24px 60px rgba(42, 31, 20, 0.28);
+    overflow: auto;
+}
+
+.crop-head h2 {
+    margin: 4px 0 6px;
+    color: #334034;
+    font-family: var(--serif);
+    font-size: 26px;
+    font-weight: 600;
+}
+
+.crop-head p:last-child {
+    margin: 0;
+    color: #7d6c57;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.crop-stage {
+    position: relative;
+    align-self: center;
+    max-width: 100%;
+    max-height: 58vh;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #e9dfd0;
+    box-shadow: 0 10px 26px rgba(52, 35, 18, 0.2);
+    line-height: 0;
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+}
+
+.crop-stage img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: 58vh;
+    pointer-events: none;
+    user-select: none;
+}
+
+.crop-selection {
+    position: absolute;
+    border: 2px solid #fff7e7;
+    box-shadow: 0 0 0 9999px rgba(28, 23, 18, 0.5);
+    pointer-events: none;
+}
+
+.crop-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.crop-tip {
+    margin-right: auto;
+    color: #8b7b66;
+    font-size: 11px;
+}
+
+.result-card-error {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: #a35b31;
+    font-size: 12px;
+    text-align: right;
 }

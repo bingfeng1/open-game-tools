@@ -148,3 +148,14 @@
         animation-duration: 0.01ms !important;
     }
 }
+
+@media (max-width: 1200px) {
+    .play-tools .tool-button > span {
+        display: none;
+    }
+
+    .play-tools .tool-button {
+        padding-right: 8px;
+        padding-left: 8px;
+    }
+}

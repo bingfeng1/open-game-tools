@@ -511,3 +511,60 @@ input[type='range'].target-range {
 .difficulty-control + .count-control {
     margin-top: 14px;
 }
+
+.crop-entry {
+    margin-left: -2px;
+    margin-right: auto;
+    padding: 2px 8px;
+    border: 1px solid rgba(125, 91, 53, 0.18);
+    border-radius: 999px;
+    color: #7a6248;
+    background: rgba(255, 251, 243, 0.72);
+    font: inherit;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+}
+
+.crop-entry:hover {
+    border-color: rgba(166, 90, 45, 0.4);
+    color: var(--accent-dark);
+    background: #fffaf3;
+}
+
+.blind-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(127, 93, 53, 0.14);
+    border-radius: 12px;
+    background: rgba(255, 251, 243, 0.5);
+    cursor: pointer;
+}
+
+.blind-toggle input {
+    width: 15px;
+    height: 15px;
+    margin-top: 1px;
+    accent-color: #4d6754;
+}
+
+.blind-toggle span {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.blind-toggle strong {
+    color: #4a4034;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.blind-toggle small {
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.45;
+}

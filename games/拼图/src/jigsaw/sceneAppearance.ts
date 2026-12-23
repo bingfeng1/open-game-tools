@@ -19,6 +19,9 @@ export function applyGroupStyle(view: Konva.Group, isHint: boolean, isSelected: 
         shadowOffsetY: isHint || isSelected ? 4 : 2,
     }
     for (const child of view.getChildren()) {
+        if ((child.attrs as { edgeMarker?: boolean }).edgeMarker) {
+            continue
+        }
         child.setAttrs(style)
     }
 }

@@ -14,6 +14,7 @@ export interface SavedSummary {
     progress: number
     elapsedMs: number
     difficulty: Difficulty
+    blindMode: boolean
     updatedAt: number
 }
 
@@ -81,6 +82,7 @@ export function createSavedSummary(session: SavedSession): SavedSummary | null {
         progress: total <= 1 ? 1 : (total - session.groups.length) / (total - 1),
         elapsedMs: session.timer.elapsedMs,
         difficulty: session.difficulty,
+        blindMode: session.blindMode === true,
         updatedAt: session.updatedAt,
     }
 }

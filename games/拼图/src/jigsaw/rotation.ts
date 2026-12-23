@@ -115,3 +115,17 @@ export function placedShapeTransform(
         rotation,
     }
 }
+
+
+export type EdgeMarkKind = 'edge' | 'corner' | null
+
+/** 外框边块标记：同时有横向与纵向直边的是角块，只有直边的是边块，内部块不标记。 */
+export function edgeMarkKind(piece: PieceGeometry): EdgeMarkKind {
+    const flatSides = EDGE_SIDES.filter((side) => piece.edges[side] === 'flat')
+    if (flatSides.length === 0) {
+        return null
+    }
+    const hasFlatTopBottom = flatSides.includes('top') || flatSides.includes('bottom')
+    const hasFlatLeftRight = flatSides.includes('left') || flatSides.includes('right')
+    return hasFlatTopBottom && hasFlatLeftRight ? 'corner' : 'edge'
+}

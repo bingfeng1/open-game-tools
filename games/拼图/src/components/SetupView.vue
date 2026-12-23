@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { chooseGrid, MAX_PIECES, MIN_PIECES, recommendTarget } from '../jigsaw/grid'
 import type { LoadedImage } from '../jigsaw/image'
-import type { Difficulty } from '../jigsaw/types'
+import type { Difficulty, Rect } from '../jigsaw/types'
+import ImageCropOverlay from './ImageCropOverlay.vue'
 
 const props = defineProps<{
     image: LoadedImage
 }>()
-const emit = defineEmits<{ back: []; start: [] }>()
+const emit = defineEmits<{ back: []; start: []; 'crop-image': [rect: Rect] }>()
 const targetCount = defineModel<number>('targetCount', { required: true })
 const difficulty = defineModel<Difficulty>('difficulty', { required: true })
+const blindMode = defineModel<boolean>('blindMode', { required: true })
+const cropOpen = ref(false)
 
 const grid = computed(() => chooseGrid(targetCount.value, props.image.width, props.image.height))
 const recommendedCount = computed(() =>
@@ -44,6 +47,11 @@ function onNumberCommit(event: Event): void {
 function restoreRecommendedCount(): void {
     targetCount.value = recommendedCount.value
 }
+
+function applyCrop(rect: Rect): void {
+    cropOpen.value = false
+    emit('crop-image', rect)
+}
 </script>
 
 <template>
@@ -64,6 +72,7 @@ function restoreRecommendedCount(): void {
                         <div class="preview-label">
                             <span>选好的画面</span>
                             <span>{{ image.width }} × {{ image.height }}</span>
+                            <button class="crop-entry" type="button" @click="cropOpen = true">裁剪画面</button>
                         </div>
                         <div class="preview-matte">
                             <div
@@ -128,6 +137,14 @@ function restoreRecommendedCount(): void {
                                 </button>
                             </div>
                         </div>
+
+                        <label class="blind-toggle">
+                            <input v-model="blindMode" type="checkbox" />
+                            <span>
+                                <strong>盲拼模式</strong>
+                                <small>拼图时不显示参考底图和原图，独立于难度</small>
+                            </span>
+                        </label>
 
                         <div class="count-control">
                             <div class="count-heading">
@@ -195,4 +212,5 @@ function restoreRecommendedCount(): void {
                     </div>
                 </div>
             </section>
+    <ImageCropOverlay v-if="cropOpen" :image="image" @apply="applyCrop" @cancel="cropOpen = false" />
 </template>

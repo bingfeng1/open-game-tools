@@ -58,6 +58,9 @@
                     <rect x="3" y="5" width="18" height="14" rx="2.5" stroke-dasharray="3 2.5" />
                     <path d="M12 9v6M9 12h6" />
                 </symbol>
+                <symbol id="i-edge" viewBox="0 0 24 24">
+                    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+                </symbol>
                 <symbol id="i-rotate" viewBox="0 0 24 24">
                     <path d="M4.5 12a7.5 7.5 0 1 0 2.6-5.7" />
                     <path d="M4 4.5v4.2h4.2" />

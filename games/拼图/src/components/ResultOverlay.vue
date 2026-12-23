@@ -1,16 +1,48 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { createCompletionCardBlob, saveCompletionCard } from '../jigsaw/completionCard'
 import { formatTime } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
-import type { CompletionResult } from '../jigsaw/types'
+import type { CompletionResult, Difficulty } from '../jigsaw/types'
 
-defineProps<{
+const props = defineProps<{
     image: LoadedImage
     result: CompletionResult
+    difficulty: Difficulty
+    blindMode: boolean
 }>()
 const emit = defineEmits<{
     replay: []
     'change-image': []
 }>()
+
+const savingCard = ref(false)
+const cardError = ref('')
+
+async function saveCard(): Promise<void> {
+    if (savingCard.value) {
+        return
+    }
+    savingCard.value = true
+    cardError.value = ''
+    try {
+        const blob = await createCompletionCardBlob({
+            image: props.image.canvas,
+            title: props.image.title,
+            elapsedMs: props.result.elapsedMs,
+            total: props.result.total,
+            moves: props.result.moves,
+            hints: props.result.hints,
+            difficulty: props.difficulty,
+            blindMode: props.blindMode,
+        })
+        saveCompletionCard(blob, props.image.title)
+    } catch (error) {
+        cardError.value = error instanceof Error ? error.message : '生成完成卡片失败'
+    } finally {
+        savingCard.value = false
+    }
+}
 </script>
 
 <template>
@@ -35,8 +67,12 @@ const emit = defineEmits<{
                     再拼一次
                     <svg class="icon"><use href="#i-arrow-right" /></svg>
                 </button>
+                <button class="secondary-button" type="button" :disabled="savingCard" @click="saveCard">
+                    {{ savingCard ? '正在生成…' : '保存完成卡片' }}
+                </button>
                 <button class="secondary-button" type="button" @click="emit('change-image')">换一张图</button>
             </div>
+            <p v-if="cardError" class="result-card-error">{{ cardError }}</p>
         </div>
     </div>
 </template>

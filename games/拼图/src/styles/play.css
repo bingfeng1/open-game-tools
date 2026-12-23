@@ -576,3 +576,22 @@
     stroke: rgba(108, 84, 58, 0.48);
     stroke-width: 1.4;
 }
+
+.tool-button--reference.is-active,
+.tool-button--marks.is-active {
+    border-color: rgba(77, 103, 84, 0.34);
+    color: #3f5848;
+    background: rgba(236, 244, 232, 0.9);
+}
+
+.tool-button--reference.is-active:hover,
+.tool-button--marks.is-active:hover {
+    border-color: rgba(77, 103, 84, 0.5);
+    color: #324a39;
+    background: rgba(244, 250, 239, 0.98);
+}
+
+.tool-button:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+}

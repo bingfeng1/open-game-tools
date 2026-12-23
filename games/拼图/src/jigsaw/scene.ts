@@ -4,7 +4,7 @@ import { PaneCamera } from './camera'
 import type { JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
 import { getWorkspacePaneBoundaryX } from './scatter'
-import { placedShapeTransform, placedVisualBounds } from './rotation'
+import { edgeMarkKind, pieceGridCenter, placedShapeTransform, placedVisualBounds } from './rotation'
 import type { DropOutcome, PaneId, PaneViewports, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect } from './types'
 
 export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move' | 'rotate'
@@ -90,6 +90,10 @@ export class PuzzleScene {
     private readonly dragLayer: Konva.Layer
     private readonly dragCamera: Konva.Group
     private readonly boardFrame: Konva.Rect
+    private readonly referenceImage: Konva.Image
+    private readonly pieceMarkers = new Map<number, Konva.Circle>()
+    private referenceVisible = true
+    private edgeMarksVisible = true
     private readonly engine: JigsawEngine
     private readonly image: HTMLCanvasElement
     private readonly callbacks: SceneCallbacks
@@ -188,6 +192,18 @@ export class PuzzleScene {
             shadowOffsetY: 8,
         })
         this.panes.left.pieceCamera.add(this.boardFrame)
+        this.referenceImage = new Konva.Image({
+            image: image as unknown as HTMLImageElement,
+            x: 0,
+            y: 0,
+            width: board.width,
+            height: board.height,
+            opacity: 0.38,
+            listening: false,
+            perfectDrawEnabled: false,
+            visible: this.referenceVisible,
+        })
+        this.panes.left.pieceCamera.add(this.referenceImage)
 
         for (const group of engine.groups) {
             this.createGroupView(group)
@@ -247,6 +263,22 @@ export class PuzzleScene {
                 }
             }
         }
+    }
+
+    /** 参考底图开关：在左栏画框内显示半透明原图；盲拼模式由 composable 强制关闭。 */
+    setReferenceVisible(visible: boolean): void {
+        this.referenceVisible = visible
+        this.referenceImage?.visible(visible)
+        this.layer.batchDraw()
+    }
+
+    /** 边块（金色）/角块（橙色）圆点标记的开关。 */
+    setEdgeMarksVisible(visible: boolean): void {
+        this.edgeMarksVisible = visible
+        for (const marker of this.pieceMarkers.values()) {
+            marker.visible(visible)
+        }
+        this.layer.batchDraw()
     }
 
     private getGroupBounds(group: PuzzleGroup): Rect {
@@ -870,6 +902,7 @@ export class PuzzleScene {
         this.stage.destroy()
         this.groupViews.clear()
         this.pieceNodes.clear()
+        this.pieceMarkers.clear()
         this.frameViews.clear()
     }
 
@@ -883,6 +916,30 @@ export class PuzzleScene {
         })
         for (const placed of group.pieces) {
             node.add(this.createPieceShape(placed))
+        }
+        const { cellW, cellH } = this.engine.board
+        for (const placed of group.pieces) {
+            const piece = this.engine.board.pieces[placed.id]
+            const kind = piece ? edgeMarkKind(piece) : null
+            if (!piece || !kind) {
+                continue
+            }
+            const gridCenter = pieceGridCenter(piece, cellW, cellH)
+            const marker = new Konva.Circle({
+                x: gridCenter.x + placed.x,
+                y: gridCenter.y + placed.y,
+                radius: Math.max(3.2, Math.min(cellW, cellH) * 0.085),
+                fill: kind === 'corner' ? '#c45c28' : '#d6a43a',
+                stroke: 'rgba(255, 250, 238, 0.95)',
+                strokeWidth: 1.4,
+                strokeScaleEnabled: false,
+                listening: false,
+                perfectDrawEnabled: false,
+                visible: this.edgeMarksVisible,
+            })
+            marker.setAttr('edgeMarker', true)
+            node.add(marker)
+            this.pieceMarkers.set(placed.id, marker)
         }
 
         node.on('mousedown', (event: KonvaEventObject<MouseEvent>) => {
@@ -1065,6 +1122,9 @@ export class PuzzleScene {
         applyGroupStyle(view, this.hintGroupIds.has(groupId), this.selectedGroupId === groupId)
         if (this.useShapeCache) {
             for (const child of view.getChildren()) {
+                if ((child.attrs as { edgeMarker?: boolean }).edgeMarker) {
+                    continue
+                }
                 child.cache({ pixelRatio: this.cachePixelRatio })
             }
         }
@@ -1251,6 +1311,11 @@ export class PuzzleScene {
             if (shape && piece) {
                 shape.setAttrs(placedShapeTransform(piece, placed, cellW, cellH))
             }
+            const marker = this.pieceMarkers.get(placed.id)
+            if (marker && piece) {
+                const gridCenter = pieceGridCenter(piece, cellW, cellH)
+                marker.position({ x: gridCenter.x + placed.x, y: gridCenter.y + placed.y })
+            }
         }
     }
 
@@ -1271,6 +1336,11 @@ export class PuzzleScene {
         if (oldShape) {
             oldShape.destroy()
             this.pieceNodes.delete(pieceId)
+        }
+        const oldMarker = this.pieceMarkers.get(pieceId)
+        if (oldMarker) {
+            oldMarker.destroy()
+            this.pieceMarkers.delete(pieceId)
         }
         const newGroup = this.engine.getGroup(outcome.newGroupId)
         if (!newGroup) {

@@ -80,7 +80,7 @@ function onDrop(event: DragEvent): void {
                                 <small>上次还没拼完</small>
                                 <strong>{{ savedSummary.title }}</strong>
                                 <span>
-                                    {{ savedSummary.total }} 片 · {{ difficultyLabel(savedSummary.difficulty) }} ·
+                                    {{ savedSummary.total }} 片 · {{ difficultyLabel(savedSummary.difficulty) }}{{ savedSummary.blindMode ? ' · 盲拼' : '' }} ·
                                     <template v-if="savedSummary.difficulty === 'hard'">进度已隐藏</template>
                                     <template v-else>完成 {{ Math.round(savedSummary.progress * 100) }}%</template>
                                     · 用时 {{ formatTime(savedSummary.elapsedMs) }}

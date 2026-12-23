@@ -4,6 +4,7 @@ import type { Difficulty, PuzzleFrame, SavedGroup } from './types'
 
 export interface SavedSession {
     version: 5
+    blindMode: boolean
     id: string
     difficulty: Difficulty
     image:
@@ -169,7 +170,10 @@ function normalizeSession(value: unknown): SavedSession | null {
         if (!value.groups.every(isSavedGroupV5) || !Array.isArray(value.frames) || !value.frames.every(isPuzzleFrame)) {
             return null
         }
-        return value as unknown as SavedSession
+        if (value.blindMode !== undefined && typeof value.blindMode !== 'boolean') {
+            return null
+        }
+        return { ...value, blindMode: value.blindMode === true } as unknown as SavedSession
     }
     if (value.version === 4) {
         if (typeof value.id !== 'string' || value.id.length === 0) {
@@ -225,6 +229,7 @@ function upgradedSession(
         version: 5,
         id,
         difficulty,
+        blindMode: false,
         image: value.image as SavedSession['image'],
         targetCount: value.targetCount as number,
         cols: value.cols as number,

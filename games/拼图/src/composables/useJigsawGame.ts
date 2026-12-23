@@ -27,6 +27,7 @@ interface ActiveRuntime {
     seed: number
     sessionId: string
     difficulty: Difficulty
+    blindMode: boolean
     scene: PuzzleScene | null
 }
 
@@ -37,6 +38,7 @@ interface LaunchOptions {
     targetCount: number
     sessionId: string
     difficulty: Difficulty
+    blindMode?: boolean
     groups?: SavedGroup[]
     frames?: PuzzleFrame[]
     moves?: number
@@ -62,6 +64,9 @@ export function useJigsawGame(options: GameComposableOptions) {
     const minimapGeometry = shallowRef<MinimapGeometry | null>(null)
     const paneViewports = shallowRef<PaneViewports | null>(null)
     const autoResolveOverlaps = ref(false)
+    const referenceVisible = ref(true)
+    const edgeMarksVisible = ref(true)
+    const blindMode = ref(false)
     const frameRenameDialog = ref<{ frameId: number; name: string } | null>(null)
     const canRotateSelected = computed(() => difficulty.value !== 'easy' && !complete.value && selectedGroupId.value !== null)
 
@@ -106,6 +111,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         loadingLabel,
         chooseFile,
         choosePreset,
+        cropImage,
         adoptImage,
         forgetImage,
         dispose: disposeImage,
@@ -132,6 +138,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             version: 5,
             id: runtime.sessionId,
             difficulty: runtime.difficulty,
+            blindMode: runtime.blindMode,
             image: imagePayload,
             targetCount: runtime.targetCount,
             cols: runtime.cols,
@@ -200,6 +207,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             targetCount: grid.target,
             sessionId: newSessionId(),
             difficulty: difficulty.value,
+            blindMode: blindMode.value,
         })
         persistNow()
     }
@@ -238,6 +246,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             seed: launch.seed,
             sessionId: launch.sessionId,
             difficulty: launch.difficulty,
+            blindMode: launch.blindMode ?? false,
             scene: null,
         }
         active = runtime
@@ -279,6 +288,8 @@ export function useJigsawGame(options: GameComposableOptions) {
                     handleFrameSpread(frameId)
                 },
             })
+            runtime.scene.setReferenceVisible(!runtime.blindMode && referenceVisible.value)
+            runtime.scene.setEdgeMarksVisible(edgeMarksVisible.value)
             minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups, engine.frames)
             if (autoResolveOverlaps.value) {
                 runtime.scene.enableAutoResolveOverlaps()
@@ -430,6 +441,24 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
     }
 
+    function handleToggleReference(): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value || blindMode.value) {
+            return
+        }
+        referenceVisible.value = !referenceVisible.value
+        runtime.scene.setReferenceVisible(referenceVisible.value)
+    }
+
+    function handleToggleEdgeMarks(): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        edgeMarksVisible.value = !edgeMarksVisible.value
+        runtime.scene.setEdgeMarksVisible(edgeMarksVisible.value)
+    }
+
     /** 旋转当前选中的拼图组：右键/工具栏按钮/R 键共用；普通与困难模式可用。 */
     function handleRotateSelected(direction: 1 | -1): void {
         const runtime = active
@@ -524,6 +553,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 targetCount: runtime.targetCount,
                 sessionId: runtime.sessionId,
                 difficulty: runtime.difficulty,
+                blindMode: runtime.blindMode,
             })
             persistNow()
         }
@@ -571,6 +601,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 targetCount: runtime.targetCount,
                 sessionId: newSessionId(),
                 difficulty: runtime.difficulty,
+                blindMode: runtime.blindMode,
             })
             persistNow()
         } catch (error) {
@@ -619,6 +650,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 image = await loadSavedCustomImage(record.image.blob, record.image.name)
             }
             adoptImage(image, record.targetCount)
+            blindMode.value = record.blindMode === true
             await launchRuntime(image, {
                 seed: record.seed,
                 cols: record.cols,
@@ -626,6 +658,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 targetCount: record.targetCount,
                 sessionId: record.id,
                 difficulty: record.difficulty,
+                blindMode: record.blindMode === true,
                 groups: record.groups,
                 frames: record.frames,
                 moves: record.moves,
@@ -704,6 +737,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         completion,
         chooseFile,
         choosePreset,
+        cropImage,
         leaveSetupToHome,
         handleStartFromSetup,
         handleContinue,
@@ -716,6 +750,11 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleSpreadOverlaps,
         autoResolveOverlaps,
         handleToggleAutoResolve,
+        referenceVisible,
+        edgeMarksVisible,
+        blindMode,
+        handleToggleReference,
+        handleToggleEdgeMarks,
         handleCreateFrame,
         handleRotateSelected,
         canRotateSelected,
