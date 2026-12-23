@@ -1,3 +1,4 @@
+import { packRectangles } from './packing'
 import { createScatteredGroups } from './scatter'
 import type {
     BoardGeometry,
@@ -489,33 +490,85 @@ export class JigsawEngine {
         const gap = Math.max(12, shortCell * 0.12)
         const padding = this.framePadding()
         const movedIds: number[] = []
-        const fallbackFrames = new Map<number, number[]>()
-        const arrangedFramed = framedMoved
-            .map((group) => ({ group, bounds: this.getGroupBounds(group) }))
-            .sort((a, b) => b.bounds.height - a.bounds.height || a.bounds.x - b.bounds.x)
+        const fallbackOwnerFrames = new Map<number, number[]>()
 
-        for (const item of arrangedFramed) {
-            const { group, bounds } = item
-            const ownerFrames = this.frames.filter((frame) => beforeMembers.get(frame.id)?.has(group.id))
-            if (ownerFrames.length === 0) {
+        // 同一个分组框（或同一组重叠的分组框）里被移出的拼图共享一个方形化块。
+        // 按“所属分组框集合”精确分桶，保证每桶的成员都是这些框原本的成员。
+        const buckets = new Map<string, { ownerFrameIds: number[]; groups: PuzzleGroup[] }>()
+        for (const group of framedMoved) {
+            const ownerFrameIds = this.frames
+                .filter((frame) => beforeMembers.get(frame.id)?.has(group.id))
+                .map((frame) => frame.id)
+                .sort((a, b) => a - b)
+            if (ownerFrameIds.length === 0) {
                 shelfGroups.push(group)
                 continue
             }
-            let anchor: Rect = { x: ownerFrames[0]!.x, y: ownerFrames[0]!.y, width: ownerFrames[0]!.width, height: ownerFrames[0]!.height }
+            const key = ownerFrameIds.join(',')
+            const bucket = buckets.get(key)
+            if (bucket) {
+                bucket.groups.push(group)
+            } else {
+                buckets.set(key, { ownerFrameIds, groups: [group] })
+            }
+        }
+
+        for (const bucket of buckets.values()) {
+            const ownerFrames = bucket.ownerFrameIds
+                .map((frameId) => this.getFrame(frameId))
+                .filter((frame): frame is PuzzleFrame => frame !== undefined)
+            if (ownerFrames.length === 0) {
+                for (const group of bucket.groups) {
+                    shelfGroups.push(group)
+                }
+                continue
+            }
+            const bucketGroupIds = new Set(bucket.groups.map((group) => group.id))
+            const before = bucket.groups.map((group) => ({ group, bounds: this.getGroupBounds(group) }))
+            const packed = packRectangles(
+                before.map((item) => item.bounds),
+                gap,
+            )
+            let anchor: Rect = {
+                x: ownerFrames[0]!.x,
+                y: ownerFrames[0]!.y,
+                width: ownerFrames[0]!.width,
+                height: ownerFrames[0]!.height,
+            }
             for (const frame of ownerFrames.slice(1)) {
                 anchor = unionRects(anchor, frame)
             }
+            // 方形块放在分组框的右/下/左/上；哪个空位合法且不吞并无关组就选哪个。
+            const blockWidth = packed.width
+            const blockHeight = packed.height
             const candidates: Array<{ x: number; y: number }> = [
                 { x: anchor.x + anchor.width + gap, y: anchor.y },
                 { x: anchor.x, y: anchor.y + anchor.height + gap },
-                { x: anchor.x - gap - bounds.width, y: anchor.y },
-                { x: anchor.x, y: anchor.y - gap - bounds.height },
+                { x: anchor.x - gap - blockWidth, y: anchor.y },
+                { x: anchor.x, y: anchor.y - gap - blockHeight },
             ]
             let placed = false
             for (const target of candidates) {
-                const candidate: Rect = { x: target.x, y: target.y, width: bounds.width, height: bounds.height }
+                const newItems = before.map((item, index) => {
+                    const position = packed.positions[index] ?? { x: 0, y: 0 }
+                    const dx = target.x + position.x - item.bounds.x
+                    const dy = target.y + position.y - item.bounds.y
+                    return {
+                        group: item.group,
+                        bounds: {
+                            x: item.bounds.x + dx,
+                            y: item.bounds.y + dy,
+                            width: item.bounds.width,
+                            height: item.bounds.height,
+                        },
+                        dx,
+                        dy,
+                    }
+                })
                 const blocked = this.groups.some(
-                    (other) => other.id !== group.id && rectsOverlap(candidate, this.getGroupBounds(other)),
+                    (other) =>
+                        !bucketGroupIds.has(other.id) &&
+                        newItems.some((item) => rectsOverlap(item.bounds, this.getGroupBounds(other))),
                 )
                 if (blocked) {
                     continue
@@ -523,10 +576,21 @@ export class JigsawEngine {
                 const expansions: Array<{ frame: PuzzleFrame; rect: Rect }> = []
                 let valid = true
                 for (const frame of ownerFrames) {
-                    const expanded = unionRects(frame, expandRect(candidate, padding))
-                    const before = beforeMembers.get(frame.id) ?? new Set<number>()
-                    for (const otherId of this.memberGroupIdsInRect(expanded, group.id)) {
-                        if (!before.has(otherId)) {
+                    let expanded: Rect = {
+                        x: frame.x,
+                        y: frame.y,
+                        width: frame.width,
+                        height: frame.height,
+                    }
+                    for (const item of newItems) {
+                        expanded = unionRects(expanded, expandRect(item.bounds, padding))
+                    }
+                    const beforeSet = beforeMembers.get(frame.id) ?? new Set<number>()
+                    for (const otherId of this.memberGroupIdsInRect(expanded)) {
+                        if (bucketGroupIds.has(otherId)) {
+                            continue
+                        }
+                        if (!beforeSet.has(otherId)) {
                             valid = false
                             break
                         }
@@ -539,23 +603,29 @@ export class JigsawEngine {
                 if (!valid) {
                     continue
                 }
-                const dx = target.x - bounds.x
-                const dy = target.y - bounds.y
                 for (const frame of this.frames) {
                     if (ownerFrames.includes(frame)) {
                         continue
                     }
-                    if (this.groupWouldHaveCenterInRect(group, dx, dy, frame)) {
-                        valid = false
+                    for (const item of newItems) {
+                        if (this.groupWouldHaveCenterInRect(item.group, item.dx, item.dy, frame)) {
+                            valid = false
+                            break
+                        }
+                    }
+                    if (!valid) {
                         break
                     }
                 }
                 if (!valid) {
                     continue
                 }
-                for (const piece of group.pieces) {
-                    piece.x += dx
-                    piece.y += dy
+                for (const item of newItems) {
+                    for (const piece of item.group.pieces) {
+                        piece.x += item.dx
+                        piece.y += item.dy
+                    }
+                    movedIds.push(item.group.id)
                 }
                 for (const expansion of expansions) {
                     expansion.frame.x = expansion.rect.x
@@ -563,20 +633,20 @@ export class JigsawEngine {
                     expansion.frame.width = expansion.rect.width
                     expansion.frame.height = expansion.rect.height
                 }
-                movedIds.push(group.id)
                 placed = true
                 break
             }
             if (!placed) {
-                shelfGroups.push(group)
-                fallbackFrames.set(group.id, ownerFrames.map((frame) => frame.id))
+                for (const item of before) {
+                    shelfGroups.push(item.group)
+                    fallbackOwnerFrames.set(item.group.id, bucket.ownerFrameIds)
+                }
             }
         }
 
         if (shelfGroups.length > 0) {
             let maxRight = this.board.width
             let minTop = 0
-            let widest = 0
             for (const group of this.groups) {
                 const bounds = this.getGroupBounds(group)
                 maxRight = Math.max(maxRight, bounds.x + bounds.width)
@@ -586,38 +656,27 @@ export class JigsawEngine {
                 maxRight = Math.max(maxRight, frame.x + frame.width)
                 minTop = Math.min(minTop, frame.y)
             }
-            for (const group of shelfGroups) {
-                widest = Math.max(widest, this.getGroupBounds(group).width)
-            }
-            const laneWidth = Math.max(widest, this.board.width * 0.55, shortCell * 3)
+            const items = shelfGroups.map((group) => ({ group, bounds: this.getGroupBounds(group) }))
+            const packed = packRectangles(
+                items.map((item) => item.bounds),
+                gap,
+            )
             const startX = maxRight + gap * 2
-            let cursorX = startX
-            let cursorY = minTop
-            let rowHeight = 0
-            const arranged = shelfGroups
-                .map((group) => ({ group, bounds: this.getGroupBounds(group) }))
-                .sort((a, b) => b.bounds.height - a.bounds.height || a.bounds.x - b.bounds.x)
-            for (const item of arranged) {
-                const { group, bounds } = item
-                if (cursorX > startX && cursorX + bounds.width > startX + laneWidth) {
-                    cursorX = startX
-                    cursorY += rowHeight + gap
-                    rowHeight = 0
-                }
-                const dx = cursorX - bounds.x
-                const dy = cursorY - bounds.y
-                for (const piece of group.pieces) {
+            const startY = minTop
+            items.forEach((item, index) => {
+                const position = packed.positions[index] ?? { x: 0, y: 0 }
+                const dx = startX + position.x - item.bounds.x
+                const dy = startY + position.y - item.bounds.y
+                for (const piece of item.group.pieces) {
                     piece.x += dx
                     piece.y += dy
                 }
-                movedIds.push(group.id)
-                cursorX += bounds.width + gap
-                rowHeight = Math.max(rowHeight, bounds.height)
+                movedIds.push(item.group.id)
 
-                // 只有在本地找不到不吞并其他组的空位时才走右侧暂存区；仍要保证原来的组成员关系。
-                const fallbackOwnerIds = fallbackFrames.get(group.id)
+                // 本地找不到不吞并其他组的空位时才走暂存区；仍要保留原来的组成员关系。
+                const fallbackOwnerIds = fallbackOwnerFrames.get(item.group.id)
                 if (fallbackOwnerIds) {
-                    const newBounds = this.getGroupBounds(group)
+                    const newBounds = this.getGroupBounds(item.group)
                     for (const frameId of fallbackOwnerIds) {
                         const frame = this.getFrame(frameId)
                         if (!frame) {
@@ -630,7 +689,7 @@ export class JigsawEngine {
                         frame.height = expanded.height
                     }
                 }
-            }
+            })
         }
         return movedIds
     }

@@ -373,7 +373,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             showToast('没有重叠的拼图')
             return
         }
-        showToast(`已将 ${moved} 组重叠的拼图移到右侧空位`)
+        showToast(`已将 ${moved} 组重叠的拼图移到空位`)
     }
 
     function handleCreateFrame(rect: Rect): void {
