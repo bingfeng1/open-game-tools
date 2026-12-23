@@ -90,6 +90,15 @@ function handlePointerEnd(event: PointerEvent): void {
                 :height="geometry.board.height"
             />
             <rect
+                v-for="frame in geometry.frames"
+                :key="'frame-' + frame.id"
+                class="minimap-frame"
+                :x="frame.x"
+                :y="frame.y"
+                :width="frame.width"
+                :height="frame.height"
+            />
+            <rect
                 v-for="piece in geometry.pieces"
                 :key="piece.id"
                 class="minimap-piece"

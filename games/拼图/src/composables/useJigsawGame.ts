@@ -10,7 +10,7 @@ import { newSeed } from '../jigsaw/random'
 import { MAX_SAVED_SESSIONS, newSessionId } from '../jigsaw/session'
 import { PuzzleScene, type SceneAction } from '../jigsaw/scene'
 import type { SavedSession } from '../jigsaw/storage'
-import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, Point, Rect, SavedGroup } from '../jigsaw/types'
+import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, Point, PuzzleFrame, Rect, SavedGroup } from '../jigsaw/types'
 import { useFeedback } from './useFeedback'
 import { useGameTimer } from './useGameTimer'
 import { usePuzzleImage } from './usePuzzleImage'
@@ -38,6 +38,7 @@ interface LaunchOptions {
     sessionId: string
     difficulty: Difficulty
     groups?: SavedGroup[]
+    frames?: PuzzleFrame[]
     moves?: number
     hints?: number
     timer?: { started: boolean; elapsedMs: number }
@@ -60,6 +61,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const completion = ref<CompletionResult | null>(null)
     const minimapGeometry = shallowRef<MinimapGeometry | null>(null)
     const minimapViewport = shallowRef<Rect | null>(null)
+    const frameRenameDialog = ref<{ frameId: number; name: string } | null>(null)
 
     const {
         toast,
@@ -125,7 +127,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             return null
         }
         return {
-            version: 3,
+            version: 4,
             id: runtime.sessionId,
             difficulty: runtime.difficulty,
             image: imagePayload,
@@ -134,6 +136,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             rows: runtime.rows,
             seed: runtime.seed,
             groups: runtime.engine.serializeGroups(),
+            frames: runtime.engine.serializeFrames(),
             timer: { started: timerStarted.value, elapsedMs: Math.max(0, Math.floor(getElapsed())) },
             moves: runtime.engine.moves,
             hints: runtime.engine.hints,
@@ -221,6 +224,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                   launch.moves ?? 0,
                   launch.hints ?? 0,
                   launch.difficulty,
+                  launch.frames ?? [],
               )
             : JigsawEngine.create(board, launch.seed, launch.difficulty)
         const runtime: ActiveRuntime = {
@@ -263,8 +267,14 @@ export function useJigsawGame(options: GameComposableOptions) {
                 onViewportChange: (viewport) => {
                     minimapViewport.value = viewport
                 },
+                onFrameRenameRequest: (frameId, name) => {
+                    frameRenameDialog.value = { frameId, name }
+                },
+                onFrameDeleteRequest: (frameId) => {
+                    handleFrameDeleteRequest(frameId)
+                },
             })
-            minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups)
+            minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups, engine.frames)
         } catch (error) {
             stopClock()
             active = null
@@ -290,7 +300,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
         const snapshot = runtime.engine.snapshot()
         gameInfo.value = snapshot
-        minimapGeometry.value = buildMinimapGeometry(runtime.engine.board, runtime.engine.groups)
+        minimapGeometry.value = buildMinimapGeometry(runtime.engine.board, runtime.engine.groups, runtime.engine.frames)
         if (snapshot.complete) {
             finishGame(snapshot)
             return
@@ -364,6 +374,69 @@ export function useJigsawGame(options: GameComposableOptions) {
             return
         }
         showToast(`已将 ${moved} 组重叠的拼图移到右侧空位`)
+    }
+
+    function handleCreateFrame(rect: Rect): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        const frame = runtime.engine.createFrameFromRect(rect)
+        if (!frame) {
+            showToast('框选范围内没有拼图')
+            return
+        }
+        runtime.scene.syncFrames()
+        minimapGeometry.value = buildMinimapGeometry(runtime.engine.board, runtime.engine.groups, runtime.engine.frames)
+        persistNow()
+        showToast(`已创建「${frame.name}」，拖动标题栏可整组移动`)
+    }
+
+    function confirmFrameRename(name: string): void {
+        const dialog = frameRenameDialog.value
+        const runtime = active
+        if (!dialog || !runtime) {
+            return
+        }
+        if (!runtime.engine.renameFrame(dialog.frameId, name)) {
+            return
+        }
+        runtime.scene?.syncFrames()
+        minimapGeometry.value = buildMinimapGeometry(runtime.engine.board, runtime.engine.groups, runtime.engine.frames)
+        frameRenameDialog.value = null
+        persistNow()
+    }
+
+    function cancelFrameRename(): void {
+        frameRenameDialog.value = null
+    }
+
+    function handleFrameDeleteRequest(frameId: number): void {
+        const runtime = active
+        const frame = runtime?.engine.getFrame(frameId)
+        if (!runtime || !frame) {
+            return
+        }
+        const frameName = frame.name
+        askConfirm({
+            title: '删除这个分组？',
+            message: `「${frameName}」的分组框会删除，里面的拼图不受影响。`,
+            confirmLabel: '删除分组',
+            cancelLabel: '保留',
+            onConfirm: async () => {
+                if (active !== runtime || !runtime.engine.removeFrame(frameId)) {
+                    return
+                }
+                runtime.scene?.syncFrames()
+                minimapGeometry.value = buildMinimapGeometry(
+                    runtime.engine.board,
+                    runtime.engine.groups,
+                    runtime.engine.frames,
+                )
+                persistNow()
+                showToast(`已删除「${frameName}」`)
+            },
+        })
     }
 
     function handleMinimapNavigate(point: Point): void {
@@ -459,6 +532,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         selectedGroupId.value = null
         minimapGeometry.value = null
         minimapViewport.value = null
+        frameRenameDialog.value = null
         resetTimer()
         saveState.value = 'idle'
     }
@@ -490,6 +564,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                 sessionId: record.id,
                 difficulty: record.difficulty,
                 groups: record.groups,
+                frames: record.frames,
                 moves: record.moves,
                 hints: record.hints,
                 timer: record.timer,
@@ -576,6 +651,10 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleFinishToNewImage,
         handleHint,
         handleSpreadOverlaps,
+        handleCreateFrame,
+        frameRenameDialog,
+        confirmFrameRename,
+        cancelFrameRename,
         minimapGeometry,
         minimapViewport,
         handleMinimapNavigate,

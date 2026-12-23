@@ -1,8 +1,8 @@
 import { newSessionId } from './session'
-import type { Difficulty, SavedGroup } from './types'
+import type { Difficulty, PuzzleFrame, SavedGroup } from './types'
 
 export interface SavedSession {
-    version: 3
+    version: 4
     id: string
     difficulty: Difficulty
     image:
@@ -13,6 +13,7 @@ export interface SavedSession {
     rows: number
     seed: number
     groups: SavedGroup[]
+    frames: PuzzleFrame[]
     timer: { started: boolean; elapsedMs: number }
     moves: number
     hints: number
@@ -149,12 +150,24 @@ async function readAllRows(db: IDBDatabase): Promise<Array<{ key: IDBValidKey; v
 }
 
 /**
- * v3 是带 id 的逐片位置存档；v2 是单槽 v2，v1 是单槽统一偏移量。
- * v1/v2 会补一个空 id，由 readSessions 在迁移时补成稳定 id。
+ * v4 增加命名分组框 frames；v3 是带 id 的多槽逐片位置存档；
+ * v2/v1 是单槽旧版，会补一个空 id，由 readSessions 在迁移时补成稳定 id。
  */
 function normalizeSession(value: unknown): SavedSession | null {
     if (!isRecord(value) || !hasCommonFields(value) || !Array.isArray(value.groups) || value.groups.length === 0) {
         return null
+    }
+    if (value.version === 4) {
+        if (typeof value.id !== 'string' || value.id.length === 0) {
+            return null
+        }
+        if (value.difficulty !== 'easy' && value.difficulty !== 'hard') {
+            return null
+        }
+        if (!value.groups.every(isSavedGroupV2) || !Array.isArray(value.frames) || !value.frames.every(isPuzzleFrame)) {
+            return null
+        }
+        return value as unknown as SavedSession
     }
     if (value.version === 3) {
         if (typeof value.id !== 'string' || value.id.length === 0) {
@@ -166,7 +179,7 @@ function normalizeSession(value: unknown): SavedSession | null {
         if (!value.groups.every(isSavedGroupV2)) {
             return null
         }
-        return value as unknown as SavedSession
+        return upgradedSession(value, value.difficulty, value.groups, value.id, [])
     }
     if (value.version === 2) {
         if (value.difficulty !== 'easy' && value.difficulty !== 'hard') {
@@ -175,14 +188,14 @@ function normalizeSession(value: unknown): SavedSession | null {
         if (!value.groups.every(isSavedGroupV2)) {
             return null
         }
-        return upgradedSession(value, value.difficulty, value.groups, '')
+        return upgradedSession(value, value.difficulty, value.groups, '', [])
     }
     if (value.version === 1) {
         const groups = upgradeLegacyGroups(value.groups)
         if (!groups) {
             return null
         }
-        return upgradedSession(value, 'easy', groups, '')
+        return upgradedSession(value, 'easy', groups, '', [])
     }
     return null
 }
@@ -192,9 +205,10 @@ function upgradedSession(
     difficulty: Difficulty,
     groups: SavedGroup[],
     id: string,
+    frames: PuzzleFrame[],
 ): SavedSession {
     return {
-        version: 3,
+        version: 4,
         id,
         difficulty,
         image: value.image as SavedSession['image'],
@@ -203,6 +217,7 @@ function upgradedSession(
         rows: value.rows as number,
         seed: value.seed as number,
         groups,
+        frames,
         timer: value.timer as SavedSession['timer'],
         moves: value.moves as number,
         hints: value.hints as number,
@@ -257,6 +272,27 @@ function isSavedImage(value: unknown): value is SavedSession['image'] {
         return typeof value.name === 'string' && value.blob instanceof Blob
     }
     return false
+}
+
+function isPuzzleFrame(value: unknown): value is PuzzleFrame {
+    if (!isRecord(value)) {
+        return false
+    }
+    return (
+        isPositiveInteger(value.id) &&
+        typeof value.name === 'string' &&
+        value.name.trim().length > 0 &&
+        isFiniteNumber(value.x) &&
+        isFiniteNumber(value.y) &&
+        isFiniteNumber(value.width) &&
+        isFiniteNumber(value.height) &&
+        value.width > 0 &&
+        value.height > 0
+    )
+}
+
+function isPositiveInteger(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value > 0
 }
 
 function isSavedGroupV2(value: unknown): value is SavedGroup {

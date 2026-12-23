@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import AppToast from './components/AppToast.vue'
 import ConfirmOverlay from './components/ConfirmOverlay.vue'
+import FrameNameOverlay from './components/FrameNameOverlay.vue'
 import HomeView from './components/HomeView.vue'
 import IconSprite from './components/IconSprite.vue'
 import LoadingOverlay from './components/LoadingOverlay.vue'
@@ -39,6 +40,10 @@ const {
     handleFinishToNewImage,
     handleHint,
     handleSpreadOverlaps,
+    handleCreateFrame,
+    frameRenameDialog,
+    confirmFrameRename,
+    cancelFrameRename,
     minimapGeometry,
     minimapViewport,
     handleMinimapNavigate,
@@ -88,6 +93,7 @@ const {
             @hint="handleHint"
             @spread-overlaps="handleSpreadOverlaps"
             @minimap-navigate="handleMinimapNavigate"
+            @create-frame="handleCreateFrame"
             @reshuffle="handleReshuffle"
             @zoom-in="zoomIn"
             @zoom-out="zoomOut"
@@ -104,6 +110,15 @@ const {
                 :dialog="confirmDialog"
                 @cancel="confirmCancel"
                 @confirm="confirmAccept"
+            />
+        </Transition>
+
+        <Transition name="modal">
+            <FrameNameOverlay
+                v-if="frameRenameDialog"
+                :initial-name="frameRenameDialog.name"
+                @confirm="confirmFrameRename"
+                @cancel="cancelFrameRename"
             />
         </Transition>
 

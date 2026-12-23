@@ -8,6 +8,7 @@ import type {
     EdgeSide,
     EngineSnapshot,
     PlacedPiece,
+    PuzzleFrame,
     PuzzleGroup,
     Rect,
     SavedGroup,
@@ -27,10 +28,12 @@ export class JigsawEngine {
     readonly board: BoardGeometry
     readonly difficulty: Difficulty
     groups: PuzzleGroup[]
+    frames: PuzzleFrame[]
     moves: number
     hints: number
     private readonly pieceToGroup = new Map<number, number>()
     private nextGroupId: number
+    private nextFrameId: number
 
     private constructor(
         board: BoardGeometry,
@@ -38,13 +41,16 @@ export class JigsawEngine {
         moves: number,
         hints: number,
         difficulty: Difficulty,
+        frames: PuzzleFrame[] = [],
     ) {
         this.board = board
         this.difficulty = difficulty
         this.groups = groups
+        this.frames = frames
         this.moves = moves
         this.hints = hints
         this.nextGroupId = groups.reduce((max, group) => Math.max(max, group.id), 0) + 1
+        this.nextFrameId = frames.reduce((max, frame) => Math.max(max, frame.id), 0) + 1
         this.reindex()
     }
 
@@ -58,6 +64,7 @@ export class JigsawEngine {
         moves: number,
         hints: number,
         difficulty: Difficulty = 'easy',
+        savedFrames: PuzzleFrame[] = [],
     ): JigsawEngine {
         const total = board.pieces.length
         const seen = new Set<number>()
@@ -84,12 +91,42 @@ export class JigsawEngine {
         if (seen.size !== total || groups.length === 0) {
             throw new Error('存档没有覆盖全部拼块')
         }
+        const frames: PuzzleFrame[] = []
+        const seenFrames = new Set<number>()
+        for (const raw of savedFrames ?? []) {
+            if (
+                !raw ||
+                !Number.isInteger(raw.id) ||
+                raw.id <= 0 ||
+                seenFrames.has(raw.id) ||
+                typeof raw.name !== 'string' ||
+                raw.name.trim().length === 0 ||
+                !Number.isFinite(raw.x) ||
+                !Number.isFinite(raw.y) ||
+                !Number.isFinite(raw.width) ||
+                !Number.isFinite(raw.height) ||
+                raw.width <= 0 ||
+                raw.height <= 0
+            ) {
+                continue
+            }
+            seenFrames.add(raw.id)
+            frames.push({
+                id: raw.id,
+                name: raw.name.trim().slice(0, 24),
+                x: raw.x,
+                y: raw.y,
+                width: raw.width,
+                height: raw.height,
+            })
+        }
         return new JigsawEngine(
             board,
             groups,
             Math.max(0, Math.floor(moves)),
             Math.max(0, Math.floor(hints)),
             difficulty,
+            frames,
         )
     }
 
@@ -241,6 +278,99 @@ export class JigsawEngine {
         return { pieceId, sourceGroupId: group.id, newGroupId: newGroup.id }
     }
 
+    getFrame(frameId: number): PuzzleFrame | undefined {
+        return this.frames.find((frame) => frame.id === frameId)
+    }
+
+    /** 按框选矩形圈住拼图中心创建命名分组；框会自动包住被选中的整个吸附组。 */
+    createFrameFromRect(rect: Rect): PuzzleFrame | null {
+        if (
+            !Number.isFinite(rect.x) ||
+            !Number.isFinite(rect.y) ||
+            !Number.isFinite(rect.width) ||
+            !Number.isFinite(rect.height) ||
+            rect.width <= 0 ||
+            rect.height <= 0
+        ) {
+            return null
+        }
+        const members = this.groups.filter((group) =>
+            group.pieces.some((placed) => this.pieceCenterInRect(placed, rect)),
+        )
+        if (members.length === 0) {
+            return null
+        }
+        let bounds = this.getGroupBounds(members[0]!)
+        for (const group of members.slice(1)) {
+            bounds = unionRects(bounds, this.getGroupBounds(group))
+        }
+        const padding = this.framePadding()
+        const frame: PuzzleFrame = {
+            id: this.nextFrameId,
+            name: this.nextFrameName(),
+            x: bounds.x - padding,
+            y: bounds.y - padding,
+            width: bounds.width + padding * 2,
+            height: bounds.height + padding * 2,
+        }
+        this.nextFrameId += 1
+        this.frames.push(frame)
+        return frame
+    }
+
+    renameFrame(frameId: number, name: string): boolean {
+        const frame = this.getFrame(frameId)
+        const trimmed = name.trim().slice(0, 24)
+        if (!frame || trimmed.length === 0) {
+            return false
+        }
+        frame.name = trimmed
+        return true
+    }
+
+    removeFrame(frameId: number): boolean {
+        const index = this.frames.findIndex((frame) => frame.id === frameId)
+        if (index < 0) {
+            return false
+        }
+        this.frames.splice(index, 1)
+        return true
+    }
+
+    getFrameMemberGroupIds(frameId: number): number[] {
+        const frame = this.getFrame(frameId)
+        if (!frame) {
+            return []
+        }
+        return this.memberGroupIdsInRect(frame)
+    }
+
+    /** 保存开局时各成员相对位置不变，拖动分组标题栏移动整组。返回随之移动的拼图组 id。 */
+    moveFrameWithMembers(frameId: number, dx: number, dy: number): number[] {
+        const frame = this.getFrame(frameId)
+        if (!frame || !Number.isFinite(dx) || !Number.isFinite(dy)) {
+            return []
+        }
+        const memberIds = this.memberGroupIdsInRect(frame)
+        frame.x += dx
+        frame.y += dy
+        for (const groupId of memberIds) {
+            const group = this.getGroup(groupId)
+            if (!group) {
+                continue
+            }
+            for (const piece of group.pieces) {
+                piece.x += dx
+                piece.y += dy
+            }
+        }
+        return memberIds
+    }
+
+    serializeFrames(): PuzzleFrame[] {
+        return this.frames.map((frame) => ({ ...frame }))
+    }
+
     chooseHintPair(selectedGroupId: number | null): [number, number] | null {
         const groupIds = this.groups.map((group) => group.id)
         if (selectedGroupId !== null && this.getGroup(selectedGroupId)) {
@@ -337,45 +467,170 @@ export class JigsawEngine {
             return []
         }
 
-        const toMove = this.groups.filter((group) => toMoveIds.has(group.id))
-        const before = toMove.map((group) => ({ group, bounds: this.getGroupBounds(group) }))
-        let maxRight = this.board.width
-        let minTop = 0
-        let widest = 0
-        for (const group of this.groups) {
-            const bounds = this.getGroupBounds(group)
-            maxRight = Math.max(maxRight, bounds.x + bounds.width)
-            minTop = Math.min(minTop, bounds.y)
+        const beforeMembers = new Map<number, Set<number>>()
+        for (const frame of this.frames) {
+            beforeMembers.set(frame.id, new Set(this.memberGroupIdsInRect(frame)))
         }
-        for (const item of before) {
-            widest = Math.max(widest, item.bounds.width)
+        const framedMoved: PuzzleGroup[] = []
+        const shelfGroups: PuzzleGroup[] = []
+        for (const group of this.groups) {
+            if (!toMoveIds.has(group.id)) {
+                continue
+            }
+            const inFrame = this.frames.some((frame) => beforeMembers.get(frame.id)?.has(group.id))
+            if (inFrame) {
+                framedMoved.push(group)
+            } else {
+                shelfGroups.push(group)
+            }
         }
 
         const shortCell = Math.min(cellW, cellH)
         const gap = Math.max(12, shortCell * 0.12)
-        const laneWidth = Math.max(widest, this.board.width * 0.55, shortCell * 3)
-        const startX = maxRight + gap * 2
-        let cursorX = startX
-        let cursorY = minTop
-        let rowHeight = 0
-        const arranged = before.slice().sort((a, b) => b.bounds.height - a.bounds.height || a.bounds.x - b.bounds.x)
+        const padding = this.framePadding()
         const movedIds: number[] = []
-        for (const item of arranged) {
+        const fallbackFrames = new Map<number, number[]>()
+        const arrangedFramed = framedMoved
+            .map((group) => ({ group, bounds: this.getGroupBounds(group) }))
+            .sort((a, b) => b.bounds.height - a.bounds.height || a.bounds.x - b.bounds.x)
+
+        for (const item of arrangedFramed) {
             const { group, bounds } = item
-            if (cursorX > startX && cursorX + bounds.width > startX + laneWidth) {
-                cursorX = startX
-                cursorY += rowHeight + gap
-                rowHeight = 0
+            const ownerFrames = this.frames.filter((frame) => beforeMembers.get(frame.id)?.has(group.id))
+            if (ownerFrames.length === 0) {
+                shelfGroups.push(group)
+                continue
             }
-            const dx = cursorX - bounds.x
-            const dy = cursorY - bounds.y
-            for (const piece of group.pieces) {
-                piece.x += dx
-                piece.y += dy
+            let anchor: Rect = { x: ownerFrames[0]!.x, y: ownerFrames[0]!.y, width: ownerFrames[0]!.width, height: ownerFrames[0]!.height }
+            for (const frame of ownerFrames.slice(1)) {
+                anchor = unionRects(anchor, frame)
             }
-            movedIds.push(group.id)
-            cursorX += bounds.width + gap
-            rowHeight = Math.max(rowHeight, bounds.height)
+            const candidates: Array<{ x: number; y: number }> = [
+                { x: anchor.x + anchor.width + gap, y: anchor.y },
+                { x: anchor.x, y: anchor.y + anchor.height + gap },
+                { x: anchor.x - gap - bounds.width, y: anchor.y },
+                { x: anchor.x, y: anchor.y - gap - bounds.height },
+            ]
+            let placed = false
+            for (const target of candidates) {
+                const candidate: Rect = { x: target.x, y: target.y, width: bounds.width, height: bounds.height }
+                const blocked = this.groups.some(
+                    (other) => other.id !== group.id && rectsOverlap(candidate, this.getGroupBounds(other)),
+                )
+                if (blocked) {
+                    continue
+                }
+                const expansions: Array<{ frame: PuzzleFrame; rect: Rect }> = []
+                let valid = true
+                for (const frame of ownerFrames) {
+                    const expanded = unionRects(frame, expandRect(candidate, padding))
+                    const before = beforeMembers.get(frame.id) ?? new Set<number>()
+                    for (const otherId of this.memberGroupIdsInRect(expanded, group.id)) {
+                        if (!before.has(otherId)) {
+                            valid = false
+                            break
+                        }
+                    }
+                    if (!valid) {
+                        break
+                    }
+                    expansions.push({ frame, rect: expanded })
+                }
+                if (!valid) {
+                    continue
+                }
+                const dx = target.x - bounds.x
+                const dy = target.y - bounds.y
+                for (const frame of this.frames) {
+                    if (ownerFrames.includes(frame)) {
+                        continue
+                    }
+                    if (this.groupWouldHaveCenterInRect(group, dx, dy, frame)) {
+                        valid = false
+                        break
+                    }
+                }
+                if (!valid) {
+                    continue
+                }
+                for (const piece of group.pieces) {
+                    piece.x += dx
+                    piece.y += dy
+                }
+                for (const expansion of expansions) {
+                    expansion.frame.x = expansion.rect.x
+                    expansion.frame.y = expansion.rect.y
+                    expansion.frame.width = expansion.rect.width
+                    expansion.frame.height = expansion.rect.height
+                }
+                movedIds.push(group.id)
+                placed = true
+                break
+            }
+            if (!placed) {
+                shelfGroups.push(group)
+                fallbackFrames.set(group.id, ownerFrames.map((frame) => frame.id))
+            }
+        }
+
+        if (shelfGroups.length > 0) {
+            let maxRight = this.board.width
+            let minTop = 0
+            let widest = 0
+            for (const group of this.groups) {
+                const bounds = this.getGroupBounds(group)
+                maxRight = Math.max(maxRight, bounds.x + bounds.width)
+                minTop = Math.min(minTop, bounds.y)
+            }
+            for (const frame of this.frames) {
+                maxRight = Math.max(maxRight, frame.x + frame.width)
+                minTop = Math.min(minTop, frame.y)
+            }
+            for (const group of shelfGroups) {
+                widest = Math.max(widest, this.getGroupBounds(group).width)
+            }
+            const laneWidth = Math.max(widest, this.board.width * 0.55, shortCell * 3)
+            const startX = maxRight + gap * 2
+            let cursorX = startX
+            let cursorY = minTop
+            let rowHeight = 0
+            const arranged = shelfGroups
+                .map((group) => ({ group, bounds: this.getGroupBounds(group) }))
+                .sort((a, b) => b.bounds.height - a.bounds.height || a.bounds.x - b.bounds.x)
+            for (const item of arranged) {
+                const { group, bounds } = item
+                if (cursorX > startX && cursorX + bounds.width > startX + laneWidth) {
+                    cursorX = startX
+                    cursorY += rowHeight + gap
+                    rowHeight = 0
+                }
+                const dx = cursorX - bounds.x
+                const dy = cursorY - bounds.y
+                for (const piece of group.pieces) {
+                    piece.x += dx
+                    piece.y += dy
+                }
+                movedIds.push(group.id)
+                cursorX += bounds.width + gap
+                rowHeight = Math.max(rowHeight, bounds.height)
+
+                // 只有在本地找不到不吞并其他组的空位时才走右侧暂存区；仍要保证原来的组成员关系。
+                const fallbackOwnerIds = fallbackFrames.get(group.id)
+                if (fallbackOwnerIds) {
+                    const newBounds = this.getGroupBounds(group)
+                    for (const frameId of fallbackOwnerIds) {
+                        const frame = this.getFrame(frameId)
+                        if (!frame) {
+                            continue
+                        }
+                        const expanded = unionRects(frame, expandRect(newBounds, padding))
+                        frame.x = expanded.x
+                        frame.y = expanded.y
+                        frame.width = expanded.width
+                        frame.height = expanded.height
+                    }
+                }
+            }
         }
         return movedIds
     }
@@ -431,6 +686,68 @@ export class JigsawEngine {
         return false
     }
 
+    private framePadding(): number {
+        return Math.max(10, Math.min(this.board.cellW, this.board.cellH) * 0.08)
+    }
+
+    private nextFrameName(): string {
+        const names = new Set(this.frames.map((frame) => frame.name))
+        let index = 1
+        while (names.has(`分组 ${index}`)) {
+            index += 1
+        }
+        return `分组 ${index}`
+    }
+
+    private groupWouldHaveCenterInRect(group: PuzzleGroup, dx: number, dy: number, rect: Rect): boolean {
+        for (const placed of group.pieces) {
+            const piece = this.board.pieces[placed.id]
+            if (!piece) {
+                continue
+            }
+            const centerX = piece.col * this.board.cellW + placed.x + dx + this.board.cellW / 2
+            const centerY = piece.row * this.board.cellH + placed.y + dy + this.board.cellH / 2
+            if (
+                centerX >= rect.x &&
+                centerX <= rect.x + rect.width &&
+                centerY >= rect.y &&
+                centerY <= rect.y + rect.height
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private pieceCenterInRect(placed: PlacedPiece, rect: Rect): boolean {
+        const piece = this.board.pieces[placed.id]
+        if (!piece) {
+            return false
+        }
+        const centerX = piece.col * this.board.cellW + placed.x + this.board.cellW / 2
+        const centerY = piece.row * this.board.cellH + placed.y + this.board.cellH / 2
+        return (
+            centerX >= rect.x &&
+            centerX <= rect.x + rect.width &&
+            centerY >= rect.y &&
+            centerY <= rect.y + rect.height
+        )
+    }
+
+    /** 以吸附组为单位：只要有一块的中心在矩形内，整个组都算命中。 */
+    private memberGroupIdsInRect(rect: Rect, excludeGroupId?: number): number[] {
+        const result: number[] = []
+        for (const group of this.groups) {
+            if (group.id === excludeGroupId) {
+                continue
+            }
+            if (group.pieces.some((placed) => this.pieceCenterInRect(placed, rect))) {
+                result.push(group.id)
+            }
+        }
+        return result
+    }
+
     getBounds(): Rect {
         let minX = 0
         let minY = 0
@@ -447,6 +764,12 @@ export class JigsawEngine {
                 maxX = Math.max(maxX, piece.bbox.x + piece.bbox.width + placed.x)
                 maxY = Math.max(maxY, piece.bbox.y + piece.bbox.height + placed.y)
             }
+        }
+        for (const frame of this.frames) {
+            minX = Math.min(minX, frame.x)
+            minY = Math.min(minY, frame.y)
+            maxX = Math.max(maxX, frame.x + frame.width)
+            maxY = Math.max(maxY, frame.y + frame.height)
         }
         return { x: minX, y: minY, width: maxX - minX, height: maxY - minY }
     }
@@ -639,4 +962,28 @@ function edgesFit(a: EdgePolarity, b: EdgePolarity): boolean {
 
 function edgesClash(a: EdgePolarity, b: EdgePolarity): boolean {
     return (a === 'tab' && b !== 'blank') || (b === 'tab' && a !== 'blank')
+}
+
+function unionRects(a: Rect, b: Rect): Rect {
+    const x = Math.min(a.x, b.x)
+    const y = Math.min(a.y, b.y)
+    return {
+        x,
+        y,
+        width: Math.max(a.x + a.width, b.x + b.width) - x,
+        height: Math.max(a.y + a.height, b.y + b.height) - y,
+    }
+}
+
+function expandRect(rect: Rect, padding: number): Rect {
+    return {
+        x: rect.x - padding,
+        y: rect.y - padding,
+        width: rect.width + padding * 2,
+        height: rect.height + padding * 2,
+    }
+}
+
+function rectsOverlap(a: Rect, b: Rect): boolean {
+    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 }

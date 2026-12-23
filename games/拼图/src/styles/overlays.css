@@ -542,3 +542,46 @@
     font-size: 12px;
     line-height: 1.8;
 }
+
+.frame-name-card {
+    width: min(100%, 390px);
+    padding: 25px 28px 23px;
+    border-radius: 23px;
+    background: #fbf6ed;
+    box-shadow: 0 30px 85px rgba(20, 14, 8, 0.36);
+}
+
+.frame-name-card .eyebrow {
+    margin-bottom: 9px;
+}
+
+.frame-name-card h2 {
+    font-family: var(--serif);
+    font-size: 28px;
+    font-weight: 500;
+    line-height: 1.25;
+}
+
+.frame-name-input {
+    display: block;
+    width: 100%;
+    margin-top: 19px;
+    padding: 11px 13px;
+    border: 1px solid rgba(112, 81, 46, 0.24);
+    border-radius: 12px;
+    outline: none;
+    color: var(--ink);
+    background: rgba(255, 252, 246, 0.82);
+    font: inherit;
+    font-size: 15px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.frame-name-input:focus {
+    border-color: rgba(166, 90, 45, 0.7);
+    box-shadow: 0 0 0 3px rgba(166, 90, 45, 0.12);
+}
+
+.frame-name-card .confirm-actions {
+    margin-top: 21px;
+}

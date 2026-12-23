@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { formatTime } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
 import type { Difficulty, EngineSnapshot, MinimapGeometry, Point, Rect, SaveState } from '../jigsaw/types'
+import FrameDrawOverlay from './FrameDrawOverlay.vue'
 import OriginalOverlay from './OriginalOverlay.vue'
 import PuzzleMinimap from './PuzzleMinimap.vue'
 
@@ -24,10 +25,12 @@ const emit = defineEmits<{
     'fit-all': []
     'spread-overlaps': []
     'minimap-navigate': [point: Point]
+    'create-frame': [rect: Rect]
 }>()
 
 const canvasHost = ref<HTMLDivElement | null>(null)
 const showOriginal = ref(false)
+const groupDrawing = ref(false)
 const progressPercent = computed(() => Math.round((props.info?.progress ?? 0) * 100))
 const timerText = computed(() => formatTime(props.elapsedMs))
 const saveLabel = computed(() => {
@@ -45,6 +48,19 @@ const saveLabel = computed(() => {
 
 function getCanvasHost(): HTMLDivElement | null {
     return canvasHost.value
+}
+
+function toggleGroupDrawing(): void {
+    groupDrawing.value = !groupDrawing.value
+}
+
+function handleFrameDrawCreate(rect: Rect): void {
+    groupDrawing.value = false
+    emit('create-frame', rect)
+}
+
+function handleFrameDrawCancel(): void {
+    groupDrawing.value = false
 }
 
 defineExpose({ getCanvasHost })
@@ -101,6 +117,19 @@ defineExpose({ getCanvasHost })
                             <svg class="icon"><use href="#i-unstack" /></svg>
                             <span>移出重叠</span>
                         </button>
+                        <button
+                            class="tool-button tool-button--frame"
+                            :class="{ 'is-active': groupDrawing }"
+                            type="button"
+                            :title="groupDrawing ? '取消框选分组（Esc）' : '框选拼图创建命名分组；拖动分组标题栏可整组移动'"
+                            :aria-label="groupDrawing ? '取消新建分组' : '新建分组'"
+                            :aria-pressed="groupDrawing"
+                            :disabled="!minimapViewport"
+                            @click="toggleGroupDrawing"
+                        >
+                            <svg class="icon"><use href="#i-group" /></svg>
+                            <span>{{ groupDrawing ? '取消分组' : '新建分组' }}</span>
+                        </button>
                         <button class="tool-button" type="button" title="查看完整原图" aria-label="查看完整原图" @click="showOriginal = true">
                             <svg class="icon"><use href="#i-eye" /></svg>
                             <span>原图</span>
@@ -119,6 +148,12 @@ defineExpose({ getCanvasHost })
                         :geometry="minimapGeometry"
                         :viewport="minimapViewport"
                         @navigate="emit('minimap-navigate', $event)"
+                    />
+                    <FrameDrawOverlay
+                        v-if="groupDrawing && minimapViewport"
+                        :viewport="minimapViewport"
+                        @create="handleFrameDrawCreate"
+                        @cancel="handleFrameDrawCancel"
                     />
                     <div class="play-tip">
                         <svg class="icon"><use href="#i-spark" /></svg>

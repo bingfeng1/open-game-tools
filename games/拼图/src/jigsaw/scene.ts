@@ -3,15 +3,37 @@ import type { KonvaEventObject } from 'konva/lib/Node'
 import { PuzzleCamera } from './camera'
 import type { JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
-import type { DropOutcome, PlacedPiece, Point, PuzzleGroup, Rect } from './types'
+import type { DropOutcome, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect } from './types'
 
-export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread'
+export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move'
 
 export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
     onAction: (action: SceneAction) => void
     onViewportChange: (viewport: Rect) => void
+    onFrameRenameRequest: (frameId: number, name: string) => void
+    onFrameDeleteRequest: (frameId: number) => void
 }
+
+interface FrameView {
+    background: Konva.Rect
+    title: Konva.Group
+}
+
+interface FrameDragState {
+    frameId: number
+    startX: number
+    startY: number
+    title: Konva.Group
+    background: Konva.Rect
+    memberGroupIds: number[]
+    frameX: number
+    frameY: number
+    dx: number
+    dy: number
+}
+
+const FRAME_TITLE_HEIGHT = 26
 
 /**
  * Konva 场景适配层：负责渲染、命中、拖拽生命周期、相机和选中/提示样式。
@@ -28,6 +50,10 @@ export class PuzzleScene {
     private readonly camera: PuzzleCamera
     private readonly groupViews = new Map<number, Konva.Group>()
     private readonly pieceNodes = new Map<number, Konva.Path>()
+    private readonly frameBackdrop: Konva.Group
+    private readonly frameLayer: Konva.Layer
+    private readonly frameViews = new Map<number, FrameView>()
+    private frameDrag: FrameDragState | null = null
     private readonly resizeObserver: ResizeObserver
     private readonly activeTweens: Konva.Tween[] = []
     private resizeAnimation = 0
@@ -72,10 +98,16 @@ export class PuzzleScene {
             shadowOffsetY: 8,
         })
         this.layer.add(this.boardFrame)
+        this.frameBackdrop = new Konva.Group({ listening: false })
+        this.layer.add(this.frameBackdrop)
 
         for (const group of engine.groups) {
             this.createGroupView(group)
         }
+
+        this.frameLayer = new Konva.Layer({ listening: true })
+        this.stage.add(this.frameLayer)
+        this.syncFrames()
 
         this.stage.on('wheel', this.handleWheel)
         this.stage.on('mousedown', this.handleStageMouseDown)
@@ -125,7 +157,7 @@ export class PuzzleScene {
                 this.applyPlacementsToShapes(group)
             }
         }
-        this.layer.batchDraw()
+        this.syncFrames()
         this.fitAll()
         this.callbacks.onAction('spread')
         return movedGroupIds.length
@@ -152,6 +184,7 @@ export class PuzzleScene {
         if (this.destroyed) {
             return
         }
+        this.updateFrameChromeScale()
         const scale = this.stage.scaleX() || 1
         this.callbacks.onViewportChange({
             x: -this.stage.x() / scale,
@@ -159,6 +192,214 @@ export class PuzzleScene {
             width: this.stage.width() / scale,
             height: this.stage.height() / scale,
         })
+    }
+
+    /** 根据引擎里的分组框重建边框与标题栏（创建、删除、改名或移出重叠后调用）。 */
+    syncFrames(): void {
+        if (this.destroyed) {
+            return
+        }
+        this.frameDrag = null
+        for (const view of this.frameViews.values()) {
+            view.background.destroy()
+            view.title.destroy()
+        }
+        this.frameViews.clear()
+        for (const frame of this.engine.frames) {
+            this.createFrameView(frame)
+        }
+        this.updateFrameChromeScale()
+        this.layer.batchDraw()
+        this.frameLayer.batchDraw()
+    }
+
+    private createFrameView(frame: PuzzleFrame): void {
+        const background = new Konva.Rect({
+            x: frame.x,
+            y: frame.y,
+            width: frame.width,
+            height: frame.height,
+            fill: 'rgba(103, 132, 110, 0.075)',
+            stroke: 'rgba(77, 107, 85, 0.6)',
+            strokeWidth: 1.45,
+            strokeScaleEnabled: false,
+            dashEnabled: true,
+            dash: [8, 6],
+            cornerRadius: Math.min(frame.width, frame.height) * 0.035,
+            listening: false,
+            perfectDrawEnabled: false,
+        })
+        this.frameBackdrop.add(background)
+
+        const title = new Konva.Group({ draggable: true, dragDistance: 2 })
+        const measure = new Konva.Text({
+            text: frame.name,
+            fontSize: 12,
+            fontStyle: '600',
+            fontFamily: '"Noto Sans SC", "Microsoft YaHei", sans-serif',
+        })
+        const measuredWidth = measure.width()
+        measure.destroy()
+        const width = Math.min(230, Math.max(96, measuredWidth + 52))
+        const titleBackground = new Konva.Rect({
+            width,
+            height: FRAME_TITLE_HEIGHT,
+            fill: 'rgba(77, 103, 84, 0.96)',
+            stroke: 'rgba(255, 255, 255, 0.24)',
+            strokeWidth: 0.8,
+            cornerRadius: 8,
+            shadowColor: 'rgba(45, 37, 25, 0.28)',
+            shadowBlur: 5,
+            shadowOpacity: 0.35,
+            shadowOffsetY: 2,
+            perfectDrawEnabled: false,
+        })
+        const label = new Konva.Text({
+            x: 11,
+            y: 6,
+            width: width - 42,
+            height: 16,
+            text: frame.name,
+            fontSize: 12,
+            fontStyle: '600',
+            fontFamily: '"Noto Sans SC", "Microsoft YaHei", sans-serif',
+            fill: '#f8f3e8',
+            wrap: 'none',
+            ellipsis: true,
+            perfectDrawEnabled: false,
+        })
+        const close = new Konva.Group({ x: width - 28, y: 0 })
+        close.add(
+            new Konva.Rect({
+                width: 28,
+                height: FRAME_TITLE_HEIGHT,
+                fill: 'rgba(255, 255, 255, 0.001)',
+                perfectDrawEnabled: false,
+            }),
+        )
+        close.add(
+            new Konva.Text({
+                x: 9,
+                y: 2,
+                text: '×',
+                fontSize: 17,
+                fontFamily: 'sans-serif',
+                fill: 'rgba(255, 255, 255, 0.74)',
+                listening: false,
+                perfectDrawEnabled: false,
+            }),
+        )
+        close.on('mousedown', (event: KonvaEventObject<MouseEvent>) => {
+            event.cancelBubble = true
+        })
+        close.on('click', (event: KonvaEventObject<MouseEvent>) => {
+            event.cancelBubble = true
+            if (this.busy || this.destroyed) {
+                return
+            }
+            this.callbacks.onFrameDeleteRequest(frame.id)
+        })
+        title.add(titleBackground)
+        title.add(label)
+        title.add(close)
+        this.frameLayer.add(title)
+
+        const view: FrameView = { background, title }
+        this.frameViews.set(frame.id, view)
+        title.on('dragstart', () => this.handleFrameDragStart(frame.id, view))
+        title.on('dragmove', () => this.handleFrameDragMove(frame.id, view))
+        title.on('dragend', () => this.handleFrameDragEnd(frame.id, view))
+        title.on('dblclick', (event: KonvaEventObject<MouseEvent>) => {
+            event.cancelBubble = true
+            if (this.busy || this.destroyed) {
+                return
+            }
+            this.callbacks.onFrameRenameRequest(frame.id, frame.name)
+        })
+    }
+
+    private updateFrameChromeScale(): void {
+        const stageScale = this.stage.scaleX() || 1
+        const inverse = 1 / stageScale
+        for (const [frameId, view] of this.frameViews) {
+            const frame = this.engine.getFrame(frameId)
+            if (!frame) {
+                continue
+            }
+            view.title.scale({ x: inverse, y: inverse })
+            view.title.position({
+                x: frame.x + 8 * inverse,
+                y: frame.y - (FRAME_TITLE_HEIGHT + 7) * inverse,
+            })
+            view.background.dash([8 * inverse, 6 * inverse])
+        }
+    }
+
+    private handleFrameDragStart(frameId: number, view: FrameView): void {
+        const frame = this.engine.getFrame(frameId)
+        if (this.busy || this.destroyed || !frame) {
+            view.title.stopDrag()
+            return
+        }
+        this.busy = true
+        this.clearHint()
+        this.frameDrag = {
+            frameId,
+            startX: view.title.x(),
+            startY: view.title.y(),
+            title: view.title,
+            background: view.background,
+            memberGroupIds: this.engine.getFrameMemberGroupIds(frameId),
+            frameX: frame.x,
+            frameY: frame.y,
+            dx: 0,
+            dy: 0,
+        }
+        this.callbacks.onAction('drag-start')
+    }
+
+    private handleFrameDragMove(frameId: number, view: FrameView): void {
+        const drag = this.frameDrag
+        if (!drag || drag.frameId !== frameId) {
+            return
+        }
+        const dx = view.title.x() - drag.startX
+        const dy = view.title.y() - drag.startY
+        drag.dx = dx
+        drag.dy = dy
+        drag.background.position({ x: drag.frameX + dx, y: drag.frameY + dy })
+        for (const groupId of drag.memberGroupIds) {
+            this.groupViews.get(groupId)?.position({ x: dx, y: dy })
+        }
+        this.layer.batchDraw()
+        this.frameLayer.batchDraw()
+    }
+
+    private handleFrameDragEnd(frameId: number, view: FrameView): void {
+        const drag = this.frameDrag
+        if (!drag || drag.frameId !== frameId) {
+            return
+        }
+        this.frameDrag = null
+        const movedGroupIds = this.engine.moveFrameWithMembers(frameId, drag.dx, drag.dy)
+        this.engine.registerMove()
+        for (const groupId of movedGroupIds) {
+            const group = this.engine.getGroup(groupId)
+            const groupView = this.groupViews.get(groupId)
+            if (group && groupView) {
+                groupView.position({ x: 0, y: 0 })
+                this.applyPlacementsToShapes(group)
+            }
+        }
+        const frame = this.engine.getFrame(frameId)
+        if (frame) {
+            view.background.position({ x: frame.x, y: frame.y })
+        }
+        this.busy = false
+        this.updateFrameChromeScale()
+        this.layer.batchDraw()
+        this.frameLayer.batchDraw()
+        this.callbacks.onAction('frame-move')
     }
 
     /** 返回是否真的显示了提示（场景忙碌时不显示）。 */
@@ -203,9 +444,11 @@ export class PuzzleScene {
         }
         this.activeTweens.length = 0
         this.resizeObserver.disconnect()
+        this.frameDrag = null
         this.stage.destroy()
         this.groupViews.clear()
         this.pieceNodes.clear()
+        this.frameViews.clear()
     }
 
     private createGroupView(group: PuzzleGroup): void {

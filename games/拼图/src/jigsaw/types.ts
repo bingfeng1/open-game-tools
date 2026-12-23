@@ -111,8 +111,18 @@ export interface MinimapPieceRect extends Rect {
     id: number
 }
 
+export interface PuzzleFrame {
+    id: number
+    name: string
+    x: number
+    y: number
+    width: number
+    height: number
+}
+
 export interface MinimapGeometry {
     bounds: Rect
     board: Rect
     pieces: MinimapPieceRect[]
+    frames: PuzzleFrame[]
 }
