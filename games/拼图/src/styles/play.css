@@ -577,18 +577,80 @@
     stroke-width: 1.4;
 }
 
-.tool-button--reference.is-active,
 .tool-button--marks.is-active {
     border-color: rgba(77, 103, 84, 0.34);
     color: #3f5848;
     background: rgba(236, 244, 232, 0.9);
 }
 
-.tool-button--reference.is-active:hover,
 .tool-button--marks.is-active:hover {
     border-color: rgba(77, 103, 84, 0.5);
     color: #324a39;
     background: rgba(244, 250, 239, 0.98);
+}
+
+.reference-control {
+    position: absolute;
+    top: 13px;
+    left: 88px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 2px 10px;
+    border: 1px solid rgba(125, 91, 53, 0.14);
+    border-radius: 999px;
+    color: #6d5e4d;
+    background: rgba(252, 247, 236, 0.88);
+    box-shadow: 0 2px 6px rgba(75, 55, 32, 0.08);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    pointer-events: auto;
+    user-select: none;
+}
+
+.reference-control .icon {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    color: #7c6b56;
+}
+
+.reference-control label {
+    cursor: pointer;
+}
+
+.reference-control input[type='range'] {
+    width: 86px;
+    height: 16px;
+    margin: 0;
+    accent-color: #4d6754;
+    cursor: pointer;
+}
+
+.reference-control input[type='range']:disabled {
+    cursor: not-allowed;
+}
+
+.reference-control output {
+    min-width: 30px;
+    color: #53483b;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.reference-control.is-disabled {
+    opacity: 0.48;
+}
+
+.reference-control.is-off {
+    color: #8b7d6c;
+}
+
+.reference-control.is-off output {
+    color: #8b7d6c;
 }
 
 .tool-button:disabled {

@@ -44,10 +44,10 @@ const {
     handleSpreadOverlaps,
     autoResolveOverlaps,
     handleToggleAutoResolve,
-    referenceVisible,
+    referenceOpacity,
     edgeMarksVisible,
     blindMode,
-    handleToggleReference,
+    handleSetReferenceOpacity,
     handleToggleEdgeMarks,
     handleCreateFrame,
     handleRotateSelected,
@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
             :pane-viewports="paneViewports"
             :auto-resolve-overlaps="autoResolveOverlaps"
             :can-rotate="canRotateSelected"
-            :reference-visible="referenceVisible"
+            :reference-opacity="referenceOpacity"
             :edge-marks-visible="edgeMarksVisible"
             :blind-mode="blindMode"
             :elapsed-ms="elapsedMs"
@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
             @spread-overlaps="handleSpreadOverlaps"
             @toggle-auto-resolve="handleToggleAutoResolve"
             @rotate-selected="handleRotateSelected"
-            @toggle-reference="handleToggleReference"
+            @reference-opacity="handleSetReferenceOpacity"
             @toggle-edge-marks="handleToggleEdgeMarks"
             @minimap-navigate="handleMinimapNavigate"
             @create-frame="handleCreateFrame"

@@ -188,8 +188,8 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 
 ### 2026-12-23 增量：参考图、边角标记、盲拼、裁剪与完成卡片
 
-- 场景：`referenceImage` 是左栏 `pieceCamera` 中画框上的半透明 `Konva.Image`，`setReferenceVisible` 切换；默认 visible，`composable` 在场景启动后按 `!blindMode && referenceVisible` 设置。`pieceMarkers` 为每个边/角块加的 `Konva.Circle`（`edgeMarkKind`：同时有横/竖直边为角块橙色，否则边块金色），设置 `edgeMarker` 属性让 `sceneAppearance.applyGroupStyle` 和位图缓存循环跳过；`applyPlacementsToShapes` 按格心更新标记位置；`setEdgeMarksVisible` 切换可见；拆片时销毁旧标记，重建新组时重建。
-- 盲拼：`blindMode` 是设置页独立 `defineModel`，`LaunchOptions/ActiveRuntime` 携带并在新建、继续、重新打散、再拼一次中保留；`useJigsawGame` 的三个辅助开关为 `referenceVisible`（默认 true）、`edgeMarksVisible`（默认 true）、`blindMode`（默认 false）；PlayView 在盲拼时禁用参考图/原图并显示盲拼标题；`SavedSession.blindMode` 写入 v5，`normalizeSession` 对同版本缺失字段补 false。
+- 场景：`referenceImage` 是左栏 `pieceCamera` 中画框上的半透明 `Konva.Image`，`setReferenceOpacity` 直接控制 opacity/visible（0 隐藏，默认 0.38）；`composable` 用 `referenceOpacity`(0–100, 默认 38) 在场景启动后按 `blindMode ? 0 : value/100` 设置。`pieceMarkers` 为每个边/角块加的 `Konva.Circle`（`edgeMarkKind`：同时有横/竖直边为角块橙色，否则边块金色），设置 `edgeMarker` 属性让 `sceneAppearance.applyGroupStyle` 和位图缓存循环跳过；`applyPlacementsToShapes` 按格心更新标记位置；`setEdgeMarksVisible` 切换可见；拆片时销毁旧标记，重建新组时重建。
+- 盲拼：`blindMode` 是设置页独立 `defineModel`，`LaunchOptions/ActiveRuntime` 携带并在新建、继续、重新打散、再拼一次中保留；`useJigsawGame` 的状态为 `referenceOpacity`（0–100，默认 38）、`edgeMarksVisible`（默认 false）、`blindMode`（默认 false）；PlayView 在盲拼时禁用参考图/原图并显示盲拼标题；`SavedSession.blindMode` 写入 v5，`normalizeSession` 对同版本缺失字段补 false。
 - 裁剪：`image.cropLoadedImage(image, rect)` 在工作画布上裁剪、重新编码 Blob 并返回 `kind:'custom'`；`usePuzzleImage.cropImage` 复用加载态/错误与 `enterSetup` 重算推荐；SetupView 的裁剪入口打开 `ImageCropOverlay`，emit `crop-image` → App → `cropImage`。裁剪结果可正常存档/继续。
 - 完成卡片：`jigsaw/completionCard.ts` 的 `createCompletionCardBlob`/`saveCompletionCard` 用 Canvas 生成 1200×1460 PNG 并下载；ResultOverlay 接收 `difficulty`/`blindMode`，按钮保存并显示局部错误。
 - 样式：窄屏 `@media (max-width:1200px)` 隐藏 `.play-tools .tool-button > span`，新增参考图/边角标记按钮、裁剪浮层、盲拼开关、完成卡片错误样式。新工具按钮都依赖 title/aria-label。
@@ -203,3 +203,10 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - `scene.ts`：`handleMiddleRotate` 在分组 mousedown(button=1) 延迟 280ms 单击顺时针；300ms 内同组第二次按下取消 timer 并逆时针；`performMiddleRotate` selectAndRaise + rotateGroup；`pendingMiddleRotate` 在 destroy 清理；`dblclick` 只接受 button=0 避免双击中键触发双击拆片；普通左键 mousedown 才选择。`sceneAppearance` 选中的 shadow 改暖金 `rgba(255,172,68,.98)`、blur28/no offset、stroke2.5。
 - 默认值：`useJigsawGame.edgeMarksVisible=false` 与 scene 字段 false，UI 初始不再显示标记。
 - 验证：`getMaxPieces`/chooseGrid/recommendTarget 纯自测（1920×1080→1000、1280×720→464、960×541→252、100×100→6，实际 grid ≤ max）；41×24=984 片轮廓生成 87ms；`vue-tsc` 通过。中键手势、选中发光、动态 UI 的浏览器自动化因为本机 agent-browser 会话挂起未完成；人工验收优先确认中键单击/双击不触发拖动或双击拆片、明显外发光和片数滑块 max。
+
+### 2026-12-23 调整：参考图改为透明度滑块
+
+- `useJigsawGame.referenceOpacity`（0–100，默认 38）取代 `referenceVisible`；`handleSetReferenceOpacity(value)` 夹取/取整并调用 `scene.setReferenceOpacity(value/100)`；场景启动/继续/重开用 `blindMode ? 0 : referenceOpacity/100`，盲拼时滑块禁用并显示“盲拼”。
+- `scene.setReferenceOpacity(opacity)` 设置 `referenceImage.opacity(clamp01)` 与 `visible(opacity>0)`；0% 即隐藏。默认 38%。
+- PlayView 顶栏“参考图”按钮移除；左栏“拼图板”标签右侧新增 `.reference-control`（图标 + 参考图 + range 0–100 step1 + 输出百分比/关闭），用 `@input` emit `reference-opacity`；左栏 pane 的 aria-hidden 移除外层、仅保留给“拼图板”标签，使 range 可访问。滑块在 workspace overlay 内 `pointer-events:auto`，并阻止 pointerdown/mousedown 冒泡，不影响画布拖动。
+- 验证：vue-tsc 通过；浏览器自动化仍因环境挂起未实测（人工验收滑块拖动即时变透明度、0% 隐藏、盲拼禁用、左栏拖动不受影响）。

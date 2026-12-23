@@ -17,7 +17,7 @@ const props = defineProps<{
     paneViewports: PaneViewports | null
     autoResolveOverlaps: boolean
     canRotate: boolean
-    referenceVisible: boolean
+    referenceOpacity: number
     edgeMarksVisible: boolean
     blindMode: boolean
 }>()
@@ -31,7 +31,7 @@ const emit = defineEmits<{
     'spread-overlaps': []
     'toggle-auto-resolve': []
     'rotate-selected': [direction: 1 | -1]
-    'toggle-reference': []
+    'reference-opacity': [value: number]
     'toggle-edge-marks': []
     'minimap-navigate': [point: Point]
     'create-frame': [rect: Rect]
@@ -45,6 +45,13 @@ const activePane = computed<PaneId>(() => props.paneViewports?.active ?? 'left')
 const activeView = computed(() => (props.paneViewports ? props.paneViewports[activePane.value] : null))
 const workspaceColumns = computed(() => `${splitRatio.value}fr 12px ${1 - splitRatio.value}fr`)
 const progressPercent = computed(() => Math.round((props.info?.progress ?? 0) * 100))
+
+function handleReferenceOpacity(event: Event): void {
+    const value = Number((event.target as HTMLInputElement).value)
+    if (Number.isFinite(value)) {
+        emit('reference-opacity', Math.min(100, Math.max(0, Math.round(value))))
+    }
+}
 const timerText = computed(() => formatTime(props.elapsedMs))
 const saveLabel = computed(() => {
     if (props.saveState === 'saving') {
@@ -156,19 +163,6 @@ defineExpose({ getCanvasHost })
                             <span>提示</span>
                         </button>
                         <button
-                            class="tool-button tool-button--reference"
-                            :class="{ 'is-active': referenceVisible && !blindMode }"
-                            type="button"
-                            :title="blindMode ? '盲拼模式下不能查看参考图' : referenceVisible ? '隐藏画框内的参考底图' : '在画框内显示半透明参考底图'"
-                            aria-label="参考图开关"
-                            :aria-pressed="referenceVisible && !blindMode"
-                            :disabled="blindMode"
-                            @click="emit('toggle-reference')"
-                        >
-                            <svg class="icon"><use href="#i-image" /></svg>
-                            <span>参考图</span>
-                        </button>
-                        <button
                             class="tool-button tool-button--marks"
                             :class="{ 'is-active': edgeMarksVisible }"
                             type="button"
@@ -243,9 +237,31 @@ defineExpose({ getCanvasHost })
                             class="workspace-pane workspace-pane--left"
                             :class="{ 'is-active': activePane === 'left' }"
                             data-puzzle-pane="left"
-                            aria-hidden="true"
                         >
-                            <span class="workspace-pane-label">拼图板</span>
+                            <span class="workspace-pane-label" aria-hidden="true">拼图板</span>
+                            <div
+                                class="reference-control"
+                                :class="{ 'is-disabled': blindMode, 'is-off': referenceOpacity === 0 && !blindMode }"
+                                :title="blindMode ? '盲拼模式下不显示参考底图' : '调整画框内参考底图的透明度'"
+                                @mousedown.stop
+                                @pointerdown.stop
+                            >
+                                <svg class="icon" aria-hidden="true"><use href="#i-image" /></svg>
+                                <label for="reference-opacity">参考图</label>
+                                <input
+                                    id="reference-opacity"
+                                    type="range"
+                                    min="0"
+                                    max="100"
+                                    step="1"
+                                    :value="referenceOpacity"
+                                    :disabled="blindMode"
+                                    aria-label="参考底图透明度"
+                                    :aria-valuetext="blindMode ? '盲拼模式下不可用' : `${referenceOpacity}%`"
+                                    @input="handleReferenceOpacity"
+                                />
+                                <output for="reference-opacity">{{ blindMode ? '盲拼' : referenceOpacity === 0 ? '关闭' : `${referenceOpacity}%` }}</output>
+                            </div>
                         </div>
                         <div
                             class="workspace-divider"

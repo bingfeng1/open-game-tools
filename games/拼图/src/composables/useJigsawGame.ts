@@ -64,7 +64,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const minimapGeometry = shallowRef<MinimapGeometry | null>(null)
     const paneViewports = shallowRef<PaneViewports | null>(null)
     const autoResolveOverlaps = ref(false)
-    const referenceVisible = ref(true)
+    const referenceOpacity = ref(38)
     const edgeMarksVisible = ref(false)
     const blindMode = ref(false)
     const frameRenameDialog = ref<{ frameId: number; name: string } | null>(null)
@@ -288,7 +288,7 @@ export function useJigsawGame(options: GameComposableOptions) {
                     handleFrameSpread(frameId)
                 },
             })
-            runtime.scene.setReferenceVisible(!runtime.blindMode && referenceVisible.value)
+            runtime.scene.setReferenceOpacity(runtime.blindMode ? 0 : referenceOpacity.value / 100)
             runtime.scene.setEdgeMarksVisible(edgeMarksVisible.value)
             minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups, engine.frames)
             if (autoResolveOverlaps.value) {
@@ -441,13 +441,14 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
     }
 
-    function handleToggleReference(): void {
+    function handleSetReferenceOpacity(value: number): void {
         const runtime = active
         if (!runtime?.scene || complete.value || blindMode.value) {
             return
         }
-        referenceVisible.value = !referenceVisible.value
-        runtime.scene.setReferenceVisible(referenceVisible.value)
+        const clamped = Math.min(100, Math.max(0, Math.round(value)))
+        referenceOpacity.value = clamped
+        runtime.scene.setReferenceOpacity(clamped / 100)
     }
 
     function handleToggleEdgeMarks(): void {
@@ -750,10 +751,10 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleSpreadOverlaps,
         autoResolveOverlaps,
         handleToggleAutoResolve,
-        referenceVisible,
+        referenceOpacity,
         edgeMarksVisible,
         blindMode,
-        handleToggleReference,
+        handleSetReferenceOpacity,
         handleToggleEdgeMarks,
         handleCreateFrame,
         handleRotateSelected,

@@ -92,7 +92,7 @@ export class PuzzleScene {
     private readonly boardFrame: Konva.Rect
     private readonly referenceImage: Konva.Image
     private readonly pieceMarkers = new Map<number, Konva.Circle>()
-    private referenceVisible = true
+    private referenceOpacity = 0.38
     private edgeMarksVisible = false
     private pendingMiddleRotate: { timer: ReturnType<typeof setTimeout>; groupId: number; at: number } | null = null
     private readonly engine: JigsawEngine
@@ -199,10 +199,10 @@ export class PuzzleScene {
             y: 0,
             width: board.width,
             height: board.height,
-            opacity: 0.38,
+            opacity: this.referenceOpacity,
             listening: false,
             perfectDrawEnabled: false,
-            visible: this.referenceVisible,
+            visible: this.referenceOpacity > 0,
         })
         this.panes.left.pieceCamera.add(this.referenceImage)
 
@@ -266,10 +266,11 @@ export class PuzzleScene {
         }
     }
 
-    /** 参考底图开关：在左栏画框内显示半透明原图；盲拼模式由 composable 强制关闭。 */
-    setReferenceVisible(visible: boolean): void {
-        this.referenceVisible = visible
-        this.referenceImage?.visible(visible)
+    /** 参考底图透明度：0 隐藏，按 0–1 直接作用于左栏画框内的原图。盲拼模式传 0。 */
+    setReferenceOpacity(opacity: number): void {
+        this.referenceOpacity = Math.min(1, Math.max(0, opacity))
+        this.referenceImage?.opacity(this.referenceOpacity)
+        this.referenceImage?.visible(this.referenceOpacity > 0)
         this.layer.batchDraw()
     }
 
