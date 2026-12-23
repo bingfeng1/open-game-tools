@@ -193,7 +193,8 @@ export class PuzzleScene {
             }
         }
         this.syncFrames()
-        this.fitAll()
+        // 最近空位整理只移动发生重叠的组；不要调用 fitAll，否则会把相机缩放/平移
+        // 一起瞬间改掉，让用户觉得整个画面突然跳了一下。
         if (!this.animateGroupChanges(movedGroupIds, before, () => this.callbacks.onAction('spread'))) {
             this.callbacks.onAction('spread')
         }
