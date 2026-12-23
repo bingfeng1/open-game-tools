@@ -51,7 +51,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 | --- | --- |
 | `src/jigsaw/types.ts` | 全项目数据类型：`Rect`、`Difficulty`（easy/normal/hard）、`Rotation`（0/90/180/270）、`PaneId`/`PaneView`/`PaneViewports`、`PuzzleGroup`、`PuzzleFrame`、`MinimapGeometry` 等 |
 | `src/jigsaw/rotation.ts` | 旋转几何：绕格心 90° 旋转、旋转后的边方向、格子/视觉包围盒、Konva Path 的 `x/y/rotation` 变换换算 |
-| `src/jigsaw/grid.ts` | 根据图片比例和目标片数选实际行列、推荐片数；`getMaxPieces` 按工作图分辨率/44px 最短格边长算动态上限，硬上限 1000 |
+| `src/jigsaw/grid.ts` | 根据图片比例和目标片数选实际行列、推荐片数；`getMaxPieces` 按工作图分辨率/60px 最短格边长算动态上限，硬上限 1500 |
 | `src/jigsaw/outline.ts` | 拼块轮廓和世界路径几何（`createBoardGeometry`、`board.pieces` 的 bbox/pathData） |
 | `src/jigsaw/engine.ts` | 纯规则引擎：组移动/置顶、旋转组 `rotateGroup`、按朝向的吸附 `planSnap`、落定合并 `applyDrop`、双击拆片 `detachPiece`、命名分组框、进度与完成（要求 rotation 0°）、移出重叠/最近空位、序列化 |
 | `src/jigsaw/scatter.ts` | 初始摆放（左画框右拼块网格，seed 确定；普通/困难随机 0/90/180/270° 朝向，槽位按格心最大半径留成正方形）和两栏世界边界 `getWorkspacePaneBoundaryX` |
@@ -151,7 +151,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 ### 7. 存档、图片和剪贴板
 
 - `SavedSession` 当前是 v5（含每片 `rotation` 与三档 `difficulty`）；正文下方“存档、图片和剪贴板”也记录了 v4 及更早迁移。增加持久字段要升版本、在 `storage/session/useJigsawGame` 迁移旧版本并更新规格。
-- 图片整个流程本地完成：`loadCustomFile` / `loadPreset` / `loadSavedCustomImage` 受 30MB、60MP、最长边 2560 等限制。
+- 图片整个流程本地完成：`loadCustomFile` / `loadPreset` / `loadSavedCustomImage` 受 30MB、60MP、最长边 3840（保留 4K）等限制。
 - Ctrl+V 在 `App.vue` 的 `handlePaste` 中处理：仅首页/设置页、非加载中、非输入/可编辑焦点、无 dialog 时读取；`clipboardImageFile` 取 `items` 的 image 文件，回退 `files`，命名为“剪贴板截图”，走同一个 `chooseFile`。
 - 自动整理开关 `autoResolveOverlaps` 只存在页面内存，不写存档；新场景创建时如果为 true 会调用 `enableAutoResolveOverlaps`。
 
@@ -220,3 +220,10 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - 键盘：App `handleKeydown` 移除 R；←/A 逆时针、→/D 顺时针，↑/↓/W/S 翻转；忽略输入/浮层/重复/无选中；composable 新增 `canFlipSelected`、`handleFlipSelected`（仅 hell）。PlayView 提示与旋转按钮 title 更新；SetupView 四档（2×2 网格）。
 - 存档 v5：difficulty allow hell；`isSavedGroupV5` 校验可选 flipped bool；`normalizeSession` v5 和 `withDefaultRotation` 补 `flipped: piece.flipped === true`。
 - 验证：临时纯模型自测通过——hell 初始有翻转且与 hard 同 seed 旋转一致、非 hell flipGroup 拒绝、非翻转/翻转×0/90/180/270 的 shape 坐标与 F+旋转公式一致、flipped 视觉 bbox 镜像、orientedEdges 左右互换、整组翻转 round-trip、完成需 flipped=false、flip 序列化、旋转 90°+镜像的正确相邻在 hardSnap 可吸；`vue-tsc` 通过。浏览器自动化在之前会话中挂起，本次未做浏览器实测；人工重点验收：地狱镜像外观、右键双击/中键双击翻转（不触发单击旋转/拆片）、方向键/WASD、选中发光仍正常。
+
+### 2026-12-23 调整：舒适大小阈值（60px/1500/4K 工作图）
+
+- 用户选择以屏幕舒适为先并接受在另一台电脑上打开：`grid.ts` 的 `MAX_PIECES=1500`、`MIN_PIECE_EDGE_PX=60`；`image.ts` 的 `MAX_WORKING_EDGE=3840` 保留 4K 作为工作图。
+- 新值：1920×1080 最高目标 576（32×18，60×60px）；1280×720→252（21×12，61×60px）；2560×1440→1008（42×24，61×60px）；3840×2160→1500（目标 1500 实际 51×29=1479，75×75px）；更大的图按工作图 3840 或全局1500 截断。4K 工作图/1500 片的浏览器性能未实测；纯网格计算已验证。
+- `usePuzzleImage.clampTarget(value,image)` 改为 `getMaxPieces(image.width,image.height)`（此前仍硬编码 300，继续较大对局时会把目标片数截回 300）；`adoptImage` 传当前 image；设置页说明全局上限 1500。
+- 验证：纯模型网格表（上列值）；vue-tsc/build 待跑。人工验收重点：4K 上传是否保持 3840 工作图、1000/1479 片打开/拖动/自动整理是否可承受、继续大对局后返回设置页目标片数不再变 300。

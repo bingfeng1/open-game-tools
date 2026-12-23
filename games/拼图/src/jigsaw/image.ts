@@ -3,7 +3,7 @@ import type { Rect } from './types'
 
 export const MAX_FILE_BYTES = 30 * 1024 * 1024
 export const MAX_PIXELS = 60_000_000
-export const MAX_WORKING_EDGE = 2560
+export const MAX_WORKING_EDGE = 3840
 export const PAPER_COLOR = '#f5efe5'
 
 export interface LoadedImage {

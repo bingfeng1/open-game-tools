@@ -174,7 +174,7 @@ function applyCrop(rect: Rect): void {
                                 @input="onRangeInput"
                             />
                             <div class="range-ends"><span>轻一点 · 6</span><span>{{ maxPieces }} · 尽兴一点</span></div>
-                            <p class="piece-limit-note">按当前图片 {{ image.width }} × {{ image.height }} 的清晰度，本图最多 {{ maxPieces }} 片；全局上限 1000 片。</p>
+                            <p class="piece-limit-note">按当前图片 {{ image.width }} × {{ image.height }} 的清晰度，本图最多 {{ maxPieces }} 片；全局上限 1500 片。</p>
                             <div class="target-number-row">
                                 <label for="target-number">也可以直接输入</label>
                                 <span class="number-field">

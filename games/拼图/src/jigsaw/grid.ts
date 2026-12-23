@@ -1,11 +1,11 @@
 export const MIN_PIECES = 6
-export const MAX_PIECES = 1000
+export const MAX_PIECES = 1500
 /** 低于这个边长的拼块纹理/命中区域会太小，按工作图分辨率限制可切块数。 */
-export const MIN_PIECE_EDGE_PX = 44
+export const MIN_PIECE_EDGE_PX = 60
 
 /**
- * 根据当前工作图分辨率计算本局最高可切块数：按 44px 最短格边长估算行列容量，
- * 下限 6 片，最高不超过全局 1000 片（主流休闲拼图的常见上限）。
+ * 根据当前工作图分辨率计算本局最高可切块数：按 60px 最短格边长估算行列容量（更舒适的屏幕拼块大小），
+ * 下限 6 片，最高不超过全局 1500 片。4K 保留 3840 工作图时舒适上限约 1500 片。
  */
 export function getMaxPieces(width: number, height: number): number {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {

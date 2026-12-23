@@ -1,6 +1,6 @@
 import { ref, shallowRef } from 'vue'
 import { describeError } from '../jigsaw/format'
-import { recommendTarget } from '../jigsaw/grid'
+import { getMaxPieces, recommendTarget } from '../jigsaw/grid'
 import { cropLoadedImage, loadCustomFile, loadPreset, releaseImagePreview, type LoadedImage } from '../jigsaw/image'
 import type { PresetDefinition } from '../jigsaw/presets'
 import type { Rect } from '../jigsaw/types'
@@ -18,8 +18,10 @@ export function usePuzzleImage(options: PuzzleImageOptions) {
     const loadingImage = ref(false)
     const loadingLabel = ref('')
 
-    function clampTarget(value: number): number {
-        return Math.min(300, Math.max(6, Math.round(value)))
+    function clampTarget(value: number, image?: LoadedImage | null): number {
+        const source = image ?? setupImage.value
+        const maxPieces = source ? getMaxPieces(source.width, source.height) : 1500
+        return Math.min(maxPieces, Math.max(6, Math.round(value)))
     }
 
     function adoptImage(image: LoadedImage, target: number): void {
@@ -28,7 +30,7 @@ export function usePuzzleImage(options: PuzzleImageOptions) {
             releaseImagePreview(previous)
         }
         setupImage.value = image
-        targetCount.value = clampTarget(target)
+        targetCount.value = clampTarget(target, image)
     }
 
     function enterSetup(image: LoadedImage): void {
