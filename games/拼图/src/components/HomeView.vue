@@ -111,7 +111,7 @@ function onDrop(event: DragEvent): void {
                                 </span>
                                 <span class="upload-copy">
                                     <strong>选择一张图片</strong>
-                                    <small>或把图片拖到这里 · JPG / PNG / WebP · 不超过 30 MB</small>
+                                    <small>拖入图片，或按 Ctrl+V 粘贴截图 · JPG / PNG / WebP · 不超过 30 MB</small>
                                 </span>
                                 <svg class="icon upload-arrow"><use href="#i-arrow-right" /></svg>
                             </button>

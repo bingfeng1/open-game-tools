@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import AppToast from './components/AppToast.vue'
 import ConfirmOverlay from './components/ConfirmOverlay.vue'
 import FrameNameOverlay from './components/FrameNameOverlay.vue'
@@ -9,6 +9,7 @@ import LoadingOverlay from './components/LoadingOverlay.vue'
 import PlayView from './components/PlayView.vue'
 import ResultOverlay from './components/ResultOverlay.vue'
 import SetupView from './components/SetupView.vue'
+import { clipboardImageFile } from './jigsaw/clipboard'
 import { useJigsawGame } from './composables/useJigsawGame'
 
 const playViewRef = ref<{ getCanvasHost: () => HTMLDivElement | null } | null>(null)
@@ -57,6 +58,35 @@ const {
 } = useJigsawGame({
     getCanvasHost: () => playViewRef.value?.getCanvasHost() ?? null,
 })
+
+function isTypingTarget(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+}
+
+/**
+ * Ctrl+V 粘贴截图：只在首页/设置页生效，读取成功时复用与选择文件相同的上传流程。
+ * 粘贴文字、链接或在拼图中按 Ctrl+V 都不拦截，不影响原有行为。
+ */
+function handlePaste(event: ClipboardEvent): void {
+    if (event.defaultPrevented || loadingImage.value) {
+        return
+    }
+    if (screen.value !== 'home' && screen.value !== 'setup') {
+        return
+    }
+    if (isTypingTarget(event.target) || document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return
+    }
+    const file = clipboardImageFile(event.clipboardData)
+    if (!file) {
+        return
+    }
+    event.preventDefault()
+    void chooseFile(file)
+}
+
+onMounted(() => window.addEventListener('paste', handlePaste))
+onBeforeUnmount(() => window.removeEventListener('paste', handlePaste))
 </script>
 
 <template>

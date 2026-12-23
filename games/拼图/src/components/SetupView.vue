@@ -78,7 +78,7 @@ function restoreRecommendedCount(): void {
                             </div>
                         </div>
                         <p class="preview-caption">
-                            淡线是分块预览。开始后，每一块的边界会变成真正的凸耳和凹槽。
+                            淡线是分块预览。开始后，每一块的边界会变成真正的凸耳和凹槽。也可以按 Ctrl+V 换成剪贴板里的截图。
                         </p>
                     </div>
 

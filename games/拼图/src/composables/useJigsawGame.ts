@@ -89,7 +89,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     } = timer
 
     const imageState = usePuzzleImage({
-        canChoose: () => screen.value === 'home',
+        canChoose: () => screen.value === 'home' || screen.value === 'setup',
         onLoaded: () => {
             complete.value = false
             completion.value = null
