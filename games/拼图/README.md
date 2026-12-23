@@ -119,6 +119,13 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - **完成**：`isArrangementCorrect` 要求全部 rotation 为 0 且 x/y 等于首片；普通/困难拼成整图但整体 90/180/270° 不算完成，`rotateGroup` 转正后触发结算。进度仍按组数，旋转不改变组数。
 - **存档 v5**：`SavedPiecePlacement.rotation` 必写；`SavedSession.version = 5`、`difficulty` 可为 easy/normal/hard。`storage.ts` 的 `normalizeSession` 接受 v5 严格校验 rotation，v4 保留 frames、补 rotation0，v3/v2/v1 迁移到 v5 并补正向；旧 v4 难度仅 easy/hard。继续旧存档时 `engine.restore` 也把缺失 rotation 归一为 0（easy 强制 0）。若改字段，继续升版本并更新 `upgrade...`。
 
+### 3.5 画框吸附（边/角块）
+
+- 位置：`engine.planFrameSnap`（纯几何）；`scene.handleGroupDrop` 在 `planSnap` 返回 null、`targetPane === 'left'` 时调用；`animateFrameSnapDrop` 做 0.14s 补间，完成后 `engine.applyDrop(..., null)` + `settleAfterDrop`，不合并组；仍计原有 1 步并 `afterMove(...,'snap')`。
+- 几何：按 `normalizeRotation(placed.rotation)` 后的 `orientedEdges` 找 flat 边；`placedCellRect` 给出旋转后的格子矩形，现有 `snapToleranceWorld('left')` 作为阈值。边块只有一条 flat 边：对应 top/bottom/left/right 只修一个轴，沿边中心需在画框范围内；角块同时有横、竖直边：枚举横竖直边组合得到四个框角目标，欧氏距离 ≤ 容差才返回 `kind:'corner'`，不做单边吸附；一行/一列等相对直边仍按边块逐条处理。只返回整组所需 `correctionX/Y`，不改 piece rotation，不合并、不检查占用（与无吸附落点一样允许玩家自由叠放）。
+- 优先级：块间吸附（`planSnap`）> 画框吸附；两者都无则原无吸附落点。画框吸附只对左栏落点（`targetPane==='left'`）生效，右栏不吸；自动整理开启时 `afterMove` 仍会按普通重叠规则处理贴框后的组。完成检测不变：必须全组 rotation 0 且 x/y 相同，所以歪着贴框不会完成。
+- 测试入口：纯模型可构造 `JigsawEngine`，修改单块 `rotation/x/y` 后调用 `planFrameSnap`；已覆盖正置边块、旋转 90° 错误角度边块、角块双直边、角块只靠近单边不吸、整组（任一成员为边块）等用例（临时自测已删）。
+
 ### 4. 拖动生命周期和动画
 
 - `createGroupView` 给每组节点绑定 mousedown/dragstart/dragmove/dragend/dblclick。
@@ -172,6 +179,7 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 
 - 6 / 32 / 300 片能开局；左栏画框、右栏待拼区完整显示；两栏可独立缩放/平移；内容小于可视区时可在 16px 边距内左右/上下移动并停住；放大后可滚动，缩小仍可边距内移动。
 - 难度与旋转：设置页三档可选；普通/困难开局随机朝向；简单不能旋转；右键/Shift+右键/R/按钮/中键单击顺时针、双击中键或 Shift+R 逆时针；左键选中明显外发光；普通仅正确相邻且同朝向吸附，困难旋转后凹凸相合可错误吸附；旋转计步，整体拼好但未转正不结算，转正后完成；刷新后 rotation/moves 恢复；旧 v4 存档能当作简单正常继续。
+- 画框吸附：将单独上边块转到 90° 拖到左栏右边框中段，保持 90° 吸到右边框、沿边位置不再变；将左上角块转到 90° 拖到右上角附近，吸到右上角；没转的角块只靠近一条边不应吸；整组内任一边块符合也应带着整组一起吸；简单/普通/困难都能用；贴合后拖动仍可分开；完成仍要求转正。
 - 分块上限：边角标记默认关闭；设置页按当前图片工作分辨率显示并限制最高片数（44px 最短边、全局 1000），1920×1080 最高 1000、960×541 最高 252、100×100 最少 6；改变图片/裁剪后上限和推荐刷新。
 - 右栏拼图拖过中线：预览跨栏可见；落左栏可吸附/合并，落右栏回空位；落在分隔线时整组自动进正确栏且不压线；走错区域松手取消。拖完两栏相机不动。
 - 顶栏“移出重叠”只整理当前激活栏；自动整理开启后已有重叠分别清理，之后拖动只检查本次移动组；分组框/框选/标题栏拖动不跨栏；小地图两栏视口高亮。

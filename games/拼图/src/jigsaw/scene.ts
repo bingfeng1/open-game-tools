@@ -1,7 +1,7 @@
 import Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import { PaneCamera } from './camera'
-import type { JigsawEngine } from './engine'
+import type { FrameSnapCandidate, JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
 import { getWorkspacePaneBoundaryX } from './scatter'
 import { edgeMarkKind, pieceGridCenter, placedShapeTransform, placedVisualBounds } from './rotation'
@@ -1216,13 +1216,53 @@ export class PuzzleScene {
         this.engine.registerMove()
         const tolerance = this.snapToleranceWorld(targetPane)
         const candidate = this.engine.planSnap(groupId, dragX, dragY, tolerance)
-        if (!candidate) {
-            this.engine.applyDrop(groupId, dragX, dragY, null)
-            this.settleWithoutSnap(groupId, node)
-            this.afterMove([groupId], 'drop')
+        if (candidate) {
+            this.animateSnapDrop(groupId, node, dragX, dragY, candidate)
             return
         }
-        this.animateSnapDrop(groupId, node, dragX, dragY, candidate)
+        const frameCandidate = targetPane === 'left'
+            ? this.engine.planFrameSnap(groupId, dragX, dragY, tolerance)
+            : null
+        if (frameCandidate) {
+            this.animateFrameSnapDrop(groupId, node, dragX, dragY, frameCandidate)
+            return
+        }
+        this.engine.applyDrop(groupId, dragX, dragY, null)
+        this.settleWithoutSnap(groupId, node)
+        this.afterMove([groupId], 'drop')
+    }
+
+    private animateFrameSnapDrop(
+        groupId: number,
+        node: Konva.Group,
+        dragX: number,
+        dragY: number,
+        candidate: FrameSnapCandidate,
+    ): void {
+        this.busy = true
+        this.activeTweens.length = 0
+        node.draggable(false)
+        const targetX = dragX + candidate.correctionX
+        const targetY = dragY + candidate.correctionY
+        const tween = new Konva.Tween({
+            node,
+            duration: 0.14,
+            easing: Konva.Easings.EaseOut,
+            x: targetX,
+            y: targetY,
+            onFinish: () => {
+                if (this.destroyed) {
+                    return
+                }
+                this.activeTweens.length = 0
+                const outcome = this.engine.applyDrop(groupId, targetX, targetY, null)
+                this.settleAfterDrop(outcome)
+                this.busy = false
+                this.afterMove([outcome.survivorId], 'snap')
+            },
+        })
+        this.activeTweens.push(tween)
+        tween.play()
     }
 
     private cancelGroupDrag(groupId: number, node: Konva.Group, sourcePane: PaneId): void {

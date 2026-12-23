@@ -33,6 +33,12 @@ interface MovingGroupPlacement {
     dy: number
 }
 
+export interface FrameSnapCandidate {
+    correctionX: number
+    correctionY: number
+    kind: 'edge' | 'corner'
+}
+
 const CORRECT_EPSILON = 0.01
 
 export class JigsawEngine {
@@ -255,6 +261,86 @@ export class JigsawEngine {
                 ? this.planHardSnap(moving, dragX, dragY, tolerance)
                 : this.planEasySnap(moving, dragX, dragY, tolerance)
         return candidate
+    }
+
+    /**
+     * 画框吸附：保持当前旋转角度，按外框直边匹配对应画框边/角。
+     * - 只有一条直边的边块：直边靠近对应画框边时，把整组平移使该边贴到框边；
+     *   沿边方向保持拖动位置，只要求这段边仍落在画框范围内。
+     * - 同时有横向和纵向直边的角块：两条直边同时靠近同一个画框角时，整组吸到该角。
+     * - 不对齐“正确原始朝向/位置”，也不合并组；普通/困难的相邻吸附仍优先。
+     * 以当前拖拽位移后的格子矩形近似外框直边；返回整组所需平移修正。
+     */
+    planFrameSnap(groupId: number, dragX: number, dragY: number, tolerance: number): FrameSnapCandidate | null {
+        if (tolerance <= 0) {
+            return null
+        }
+        const moving = this.getGroup(groupId)
+        if (!moving) {
+            return null
+        }
+        const { cellW, cellH } = this.board
+        let best: FrameSnapCandidate | null = null
+        let bestDistance = Number.POSITIVE_INFINITY
+        for (const placed of moving.pieces) {
+            const piece = this.board.pieces[placed.id]
+            if (!piece) {
+                continue
+            }
+            const rotation = normalizeRotation(placed.rotation)
+            const shifted = { ...placed, x: placed.x + dragX, y: placed.y + dragY }
+            const rect = placedCellRect(piece, shifted, cellW, cellH)
+            const edges = orientedEdges(piece, rotation)
+            const flatSides = EDGE_SIDES.filter((side) => edges[side] === 'flat')
+            if (flatSides.length === 0) {
+                continue
+            }
+            const horizontalFlats = flatSides.filter((side) => side === 'top' || side === 'bottom')
+            const verticalFlats = flatSides.filter((side) => side === 'left' || side === 'right')
+            if (horizontalFlats.length > 0 && verticalFlats.length > 0) {
+                // 角块：两条直边要同时贴近同一个画框角，保持当前旋转方向。
+                for (const horizontal of horizontalFlats) {
+                    for (const vertical of verticalFlats) {
+                        const targetX = vertical === 'left' ? 0 : this.board.width - rect.width
+                        const targetY = horizontal === 'top' ? 0 : this.board.height - rect.height
+                        const correctionX = targetX - rect.x
+                        const correctionY = targetY - rect.y
+                        const distance = Math.hypot(correctionX, correctionY)
+                        if (distance <= tolerance && distance < bestDistance) {
+                            best = { correctionX, correctionY, kind: 'corner' }
+                            bestDistance = distance
+                        }
+                    }
+                }
+                continue
+            }
+            // 边块（或一列/一行拼图里相对的两条直边）：一次只认一条直边。
+            const centerX = rect.x + rect.width / 2
+            const centerY = rect.y + rect.height / 2
+            for (const side of flatSides) {
+                let correctionX = 0
+                let correctionY = 0
+                if (side === 'top') {
+                    correctionY = -rect.y
+                } else if (side === 'bottom') {
+                    correctionY = this.board.height - (rect.y + rect.height)
+                } else if (side === 'left') {
+                    correctionX = -rect.x
+                } else {
+                    correctionX = this.board.width - (rect.x + rect.width)
+                }
+                const alongInside =
+                    side === 'top' || side === 'bottom'
+                        ? centerX >= 0 && centerX <= this.board.width
+                        : centerY >= 0 && centerY <= this.board.height
+                const distance = Math.abs(correctionX) + Math.abs(correctionY)
+                if (alongInside && distance <= tolerance && distance < bestDistance) {
+                    best = { correctionX, correctionY, kind: 'edge' }
+                    bestDistance = distance
+                }
+            }
+        }
+        return best
     }
 
     /**
