@@ -106,3 +106,13 @@ export interface CompletionResult {
     cols: number
     rows: number
 }
+
+export interface MinimapPieceRect extends Rect {
+    id: number
+}
+
+export interface MinimapGeometry {
+    bounds: Rect
+    board: Rect
+    pieces: MinimapPieceRect[]
+}

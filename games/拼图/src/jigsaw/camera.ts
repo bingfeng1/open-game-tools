@@ -29,6 +29,19 @@ export class PuzzleCamera {
         this.stage.batchDraw()
     }
 
+    /** 保持当前缩放，把世界坐标中的一点移到画布中心。 */
+    centerOn(point: { x: number; y: number }): void {
+        if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+            return
+        }
+        const scale = this.stage.scaleX()
+        this.stage.position({
+            x: this.stage.width() / 2 - point.x * scale,
+            y: this.stage.height() / 2 - point.y * scale,
+        })
+        this.stage.batchDraw()
+    }
+
     zoomBy(factor: number): void {
         this.zoomAt({ x: this.stage.width() / 2, y: this.stage.height() / 2 }, factor)
     }

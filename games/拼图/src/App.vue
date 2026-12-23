@@ -39,6 +39,9 @@ const {
     handleFinishToNewImage,
     handleHint,
     handleSpreadOverlaps,
+    minimapGeometry,
+    minimapViewport,
+    handleMinimapNavigate,
     zoomIn,
     zoomOut,
     fitAllPieces,
@@ -77,11 +80,14 @@ const {
             :image="setupImage"
             :difficulty="difficulty"
             :info="gameInfo"
+            :minimap-geometry="minimapGeometry"
+            :minimap-viewport="minimapViewport"
             :elapsed-ms="elapsedMs"
             :save-state="saveState"
             @back="handleBackToSetup"
             @hint="handleHint"
             @spread-overlaps="handleSpreadOverlaps"
+            @minimap-navigate="handleMinimapNavigate"
             @reshuffle="handleReshuffle"
             @zoom-in="zoomIn"
             @zoom-out="zoomOut"

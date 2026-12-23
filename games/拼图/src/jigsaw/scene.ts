@@ -3,13 +3,14 @@ import type { KonvaEventObject } from 'konva/lib/Node'
 import { PuzzleCamera } from './camera'
 import type { JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
-import type { DropOutcome, PlacedPiece, PuzzleGroup } from './types'
+import type { DropOutcome, PlacedPiece, Point, PuzzleGroup, Rect } from './types'
 
 export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread'
 
 export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
     onAction: (action: SceneAction) => void
+    onViewportChange: (viewport: Rect) => void
 }
 
 /**
@@ -99,6 +100,7 @@ export class PuzzleScene {
     fitAll(): void {
         if (!this.destroyed) {
             this.camera.fit(this.engine.getBounds())
+            this.emitViewportChange()
         }
     }
 
@@ -134,6 +136,29 @@ export class PuzzleScene {
             return
         }
         this.camera.zoomBy(factor)
+        this.emitViewportChange()
+    }
+
+    /** 小地图导航：保持当前缩放，把指定世界坐标移到视野中心。 */
+    centerOnWorld(point: Point): void {
+        if (this.busy || this.destroyed || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+            return
+        }
+        this.camera.centerOn(point)
+        this.emitViewportChange()
+    }
+
+    private emitViewportChange(): void {
+        if (this.destroyed) {
+            return
+        }
+        const scale = this.stage.scaleX() || 1
+        this.callbacks.onViewportChange({
+            x: -this.stage.x() / scale,
+            y: -this.stage.y() / scale,
+            width: this.stage.width() / scale,
+            height: this.stage.height() / scale,
+        })
     }
 
     /** 返回是否真的显示了提示（场景忙碌时不显示）。 */
@@ -447,6 +472,7 @@ export class PuzzleScene {
         }
         const factor = event.evt.deltaY > 0 ? 1 / 1.1 : 1.1
         this.camera.zoomAt(pointer, factor)
+        this.emitViewportChange()
     }
 
     private readonly handleStageMouseDown = (event: KonvaEventObject<MouseEvent>): void => {
@@ -477,6 +503,7 @@ export class PuzzleScene {
                 y: stageY + event.clientY - startY,
             })
             this.stage.batchDraw()
+            this.emitViewportChange()
         }
         const onUp = (): void => {
             window.removeEventListener('mousemove', onMove)

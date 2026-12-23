@@ -2,8 +2,9 @@
 import { computed, ref } from 'vue'
 import { formatTime } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
-import type { Difficulty, EngineSnapshot, SaveState } from '../jigsaw/types'
+import type { Difficulty, EngineSnapshot, MinimapGeometry, Point, Rect, SaveState } from '../jigsaw/types'
 import OriginalOverlay from './OriginalOverlay.vue'
+import PuzzleMinimap from './PuzzleMinimap.vue'
 
 const props = defineProps<{
     image: LoadedImage
@@ -11,6 +12,8 @@ const props = defineProps<{
     info: EngineSnapshot | null
     elapsedMs: number
     saveState: SaveState
+    minimapGeometry: MinimapGeometry | null
+    minimapViewport: Rect | null
 }>()
 const emit = defineEmits<{
     back: []
@@ -20,6 +23,7 @@ const emit = defineEmits<{
     'zoom-out': []
     'fit-all': []
     'spread-overlaps': []
+    'minimap-navigate': [point: Point]
 }>()
 
 const canvasHost = ref<HTMLDivElement | null>(null)
@@ -110,6 +114,12 @@ defineExpose({ getCanvasHost })
 
                 <div class="play-main">
                     <div ref="canvasHost" class="puzzle-canvas-host"></div>
+                    <PuzzleMinimap
+                        v-if="minimapGeometry && minimapViewport"
+                        :geometry="minimapGeometry"
+                        :viewport="minimapViewport"
+                        @navigate="emit('minimap-navigate', $event)"
+                    />
                     <div class="play-tip">
                         <svg class="icon"><use href="#i-spark" /></svg>
                         <span v-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就会吸合 · 双击拆下一块 · 拖空白处平移 · 滚轮缩放</span>

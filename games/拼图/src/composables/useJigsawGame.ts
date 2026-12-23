@@ -3,13 +3,14 @@ import { JigsawEngine } from '../jigsaw/engine'
 import { chooseGrid } from '../jigsaw/grid'
 import { describeError } from '../jigsaw/format'
 import { loadPreset, loadSavedCustomImage, type LoadedImage } from '../jigsaw/image'
+import { buildMinimapGeometry } from '../jigsaw/minimap'
 import { createBoardGeometry } from '../jigsaw/outline'
 import { findPreset } from '../jigsaw/presets'
 import { newSeed } from '../jigsaw/random'
 import { MAX_SAVED_SESSIONS, newSessionId } from '../jigsaw/session'
 import { PuzzleScene, type SceneAction } from '../jigsaw/scene'
 import type { SavedSession } from '../jigsaw/storage'
-import type { CompletionResult, Difficulty, EngineSnapshot, SavedGroup } from '../jigsaw/types'
+import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, Point, Rect, SavedGroup } from '../jigsaw/types'
 import { useFeedback } from './useFeedback'
 import { useGameTimer } from './useGameTimer'
 import { usePuzzleImage } from './usePuzzleImage'
@@ -57,6 +58,8 @@ export function useJigsawGame(options: GameComposableOptions) {
     const selectedGroupId = ref<number | null>(null)
     const complete = ref(false)
     const completion = ref<CompletionResult | null>(null)
+    const minimapGeometry = shallowRef<MinimapGeometry | null>(null)
+    const minimapViewport = shallowRef<Rect | null>(null)
 
     const {
         toast,
@@ -233,6 +236,8 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
         active = runtime
         difficulty.value = launch.difficulty
+        minimapGeometry.value = null
+        minimapViewport.value = null
         adoptImage(image, launch.targetCount)
         selectedGroupId.value = null
         complete.value = false
@@ -255,7 +260,11 @@ export function useJigsawGame(options: GameComposableOptions) {
                 onAction: (action) => {
                     handleSceneAction(action)
                 },
+                onViewportChange: (viewport) => {
+                    minimapViewport.value = viewport
+                },
             })
+            minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups)
         } catch (error) {
             stopClock()
             active = null
@@ -281,6 +290,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
         const snapshot = runtime.engine.snapshot()
         gameInfo.value = snapshot
+        minimapGeometry.value = buildMinimapGeometry(runtime.engine.board, runtime.engine.groups)
         if (snapshot.complete) {
             finishGame(snapshot)
             return
@@ -354,6 +364,14 @@ export function useJigsawGame(options: GameComposableOptions) {
             return
         }
         showToast(`已将 ${moved} 组重叠的拼图移到右侧空位`)
+    }
+
+    function handleMinimapNavigate(point: Point): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        runtime.scene.centerOnWorld(point)
     }
 
     function handleReshuffle(): void {
@@ -439,6 +457,8 @@ export function useJigsawGame(options: GameComposableOptions) {
         completion.value = null
         gameInfo.value = null
         selectedGroupId.value = null
+        minimapGeometry.value = null
+        minimapViewport.value = null
         resetTimer()
         saveState.value = 'idle'
     }
@@ -556,6 +576,9 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleFinishToNewImage,
         handleHint,
         handleSpreadOverlaps,
+        minimapGeometry,
+        minimapViewport,
+        handleMinimapNavigate,
         zoomIn,
         zoomOut,
         fitAllPieces,
