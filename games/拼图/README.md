@@ -234,3 +234,9 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - `play.css`：`.play-main` 纵向 flex；新增 `.play-stage`/`.play-dock`/`.play-dock-main`/`.play-dock-controls`/`.pane-legend`/`.dock-minimap-toggle`；`play-tip`、`zoom-tools`、`minimap`、`reference-control` 全部变文档流定位，移除绝对定位；`minimap` 底栏占宽，展开时舞台 flex 自动让高。`IconSprite` 增加 `i-map`。
 - 注意：`workspace-pane-label` 样式仍保留在 CSS 但模板不再使用；`canvasHost` 仍是 `.puzzle-canvas-host`，分隔条宽度计算读它的 rect（现在高度只到 dock 上沿）。小地图默认折叠，`minimapGeometry` 仍由 composable 每次更新，打开即用最新状态。
 - 验证：vue-tsc/build 通过；浏览器自动化仍不稳定，需人工确认 1440/1024 无遮挡、开合地图时舞台高度变化和拖拽/分隔条正常。
+
+### 2026-12-24 调整：底部 HUD 合并到顶栏
+
+- 删除 `.play-dock` footer；将 `.play-hud`（`.reference-control`、`.pane-legend`、`.hud-minimap-toggle`、`.zoom-tools`、`.play-tip`、可选 `PuzzleMinimap`）插入 `.play-bar` header 末尾，作为第二行。`.play-bar` 现为 `flex-wrap: wrap` + `column-gap`/`row-gap:0`；`.play-hud` flex-basis 100%，由 `.play-stage` 独占剩余高度。
+- `minimapOpen` 默认仍为 false；小地图在顶部 HUD 行右侧展开时占 190px，舞台 flex 自动让高；无底部栏、不在舞台覆盖。响应式 `.play-bar` 改用 `column-gap` 防止行距。
+- 验证：vue-tsc/build 通过；浏览器自动化未完成，人工确认提示/参考图/栏图例/缩放/小地图均在顶部、开合地图舞台高度变化、分隔条和拖动正常。

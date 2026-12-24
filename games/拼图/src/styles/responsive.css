@@ -21,7 +21,7 @@
     }
 
     .play-bar {
-        gap: 14px;
+        column-gap: 14px;
         padding-right: 16px;
         padding-left: 16px;
     }

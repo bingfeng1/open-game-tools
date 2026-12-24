@@ -14,8 +14,10 @@
     z-index: 5;
     display: flex;
     flex: 0 0 auto;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 20px;
+    column-gap: 20px;
+    row-gap: 0;
     min-height: 72px;
     padding: 11px 22px;
     border-bottom: 1px solid rgba(79, 56, 31, 0.15);
@@ -245,29 +247,26 @@
     overflow: hidden;
 }
 
-.play-dock {
-    position: relative;
-    z-index: 4;
+.play-hud {
     display: flex;
-    flex: 0 0 auto;
+    flex: 0 0 100%;
     align-items: center;
     gap: 14px;
-    padding: 9px 20px 11px;
-    border-top: 1px solid rgba(125, 91, 53, 0.16);
-    background: rgba(250, 247, 239, 0.94);
-    box-shadow: 0 -5px 18px rgba(89, 60, 29, 0.06);
-    backdrop-filter: blur(12px);
-}
-
-.play-dock-main {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 7px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(125, 91, 53, 0.14);
     min-width: 0;
 }
 
-.play-dock-controls {
+.play-hud-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.play-hud-controls {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -707,7 +706,7 @@
     background: rgba(223, 235, 218, 0.9);
 }
 
-.dock-minimap-toggle {
+.hud-minimap-toggle {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -724,33 +723,31 @@
     cursor: pointer;
 }
 
-.dock-minimap-toggle .icon {
+.hud-minimap-toggle .icon {
     width: 14px;
     height: 14px;
 }
 
-.dock-minimap-toggle:hover {
+.hud-minimap-toggle:hover {
     border-color: rgba(166, 90, 45, 0.4);
     color: var(--accent-dark);
     background: #fffaf3;
 }
 
-.dock-minimap-toggle.is-active {
+.hud-minimap-toggle.is-active {
     border-color: rgba(77, 103, 84, 0.38);
     color: #405644;
     background: rgba(232, 242, 228, 0.9);
 }
 
-.dock-minimap-toggle:disabled {
+.hud-minimap-toggle:disabled {
     opacity: 0.42;
     cursor: not-allowed;
 }
 
 @media (max-width: 900px) {
-    .play-dock {
+    .play-hud {
         gap: 8px;
-        padding-right: 12px;
-        padding-left: 12px;
     }
 
     .minimap {
@@ -758,7 +755,7 @@
         width: 160px;
     }
 
-    .dock-minimap-toggle {
+    .hud-minimap-toggle {
         margin-left: 0;
     }
 }

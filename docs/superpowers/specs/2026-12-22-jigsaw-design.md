@@ -240,6 +240,13 @@
 - 用户反馈：小地图、底部提示词等绝对定位浮层会盖住拼图/画框；提示词会盖住拼图完成区域。目标是不再有常驻 HUD 遮挡主体画布。
 - 结构：`play-main` 改为纵向 flex，内部新增 `play-stage`（相对定位、flex:1、overflow hidden）承载 `workspace-split`、`puzzle-canvas-host`、`FrameDrawOverlay`；新增 `play-dock` 底栏承载所有 HUD。`canvasHost` ref 仍在 `.puzzle-canvas-host`，Stage/相机/分隔条按舞台新尺寸工作，ResizeObserver 会在底栏展开收起导致舞台高度变化时重新适配。
 - 底栏内容：参考图透明度滑块、当前激活栏图例（拼图板/待拼区，取代舞台上的 `.workspace-pane-label`）、小地图开关、缩放工具、底部操作提示。全部为正常文档流，不再 absolute 覆盖舞台。
-- 小地图：`PlayView.minimapOpen` 默认 false；点底栏“小地图”才挂载 `PuzzleMinimap`，展开时它在底栏右侧占 190px（≤900px 为160px）并把舞台高度让出，不是浮层；再次点“收起地图”卸载。按钮有 `aria-expanded`/`aria-controls`，无几何数据时禁用。
+- 小地图：`PlayView.minimapOpen` 默认 false；点顶部 HUD 行的“小地图”才挂载 `PuzzleMinimap`，展开时它在顶部 HUD 右侧占 190px（≤900px 为160px）并把舞台高度让出，不是浮层；再次点“收起地图”卸载。按钮有 `aria-expanded`/`aria-controls`，无几何数据时禁用。
 - 样式：`.play-tip`/`.zoom-tools`/`.minimap`/`.reference-control` 去掉 absolute/固定 right/bottom；`.play-tip` 变为静态文本行，`.zoom-tools` 在底栏内，`.minimap` 成为底栏 flex 项。舞台内只剩画布、拼图、分组框绘制层和分隔条/激活栏样式，不再有参考图/提示词/地图/缩放控件覆盖拼图。
 - 验收：1440×900 与 1024×768 下拼图完成区域和右栏拼块不被底栏外任何浮层遮挡；小地图默认不可见，点开后在底栏内出现且画布高度相应减小，收起恢复；参考图滑块、激活栏图例、缩放按钮和操作提示都在底栏，点击滑块/地图不触发画布拖动；分隔条仍可拖动；画布尺寸变化后相机/拼图仍可操作。
+
+### 2026-12-24 再调整：底部 HUD 全部合并到顶栏
+
+- 用户要求“将下方的内容合并到上方，这样高度就有了，也可以直接放入小地图了”。删除 `.play-dock`；`reference-control`、`.pane-legend`、小地图开关、`.zoom-tools`、`.play-tip`、`PuzzleMinimap` 全部移入 `<header class="play-bar">` 的 `.play-hud` 第二行（与顶栏同一背景，顶部一条细分隔线）。
+- `.play-bar` 改为 `flex-wrap: wrap; column-gap:20px; row-gap:0;`，`.play-hud` 为 `flex: 0 0 100%`；小地图仍默认折叠，展开时在顶部 HUD 行右侧占位（190px；≤900px 160px），舞台 `.play-stage` 仍是唯一 flex:1 主体，所以画布整块变高，地图不再占用底部或覆盖。
+- `.play-dock*` / `.dock-minimap-toggle` 选择器改名为 `.play-hud*` / `.hud-minimap-toggle`；响应式 `.play-bar` 从 `gap:14px` 改为 `column-gap:14px` 防止 HUD 行上方多出 14px 行距。舞台内依旧只有画布/分组框绘制/分隔条和 pane 高亮。
+- 验收：底栏完全消失；提示、参考图、栏图例、缩放、小地图开关都位于顶部；打开小地图后顶部 HUD 行变高、舞台变矮但不被覆盖；关闭后恢复。

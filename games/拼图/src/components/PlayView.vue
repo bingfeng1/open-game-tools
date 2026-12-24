@@ -230,46 +230,9 @@ defineExpose({ getCanvasHost })
                             <span>重新打散</span>
                         </button>
                     </div>
-                </header>
-
-                <div class="play-main">
-                    <div class="play-stage">
-                        <div class="workspace-split" :style="{ gridTemplateColumns: workspaceColumns }">
-                            <div
-                                class="workspace-pane workspace-pane--left"
-                                :class="{ 'is-active': activePane === 'left' }"
-                                data-puzzle-pane="left"
-                            ></div>
-                            <div
-                                class="workspace-divider"
-                                role="separator"
-                                aria-label="左右栏分隔条，拖动调整宽度"
-                                aria-orientation="vertical"
-                                title="拖动调整左右栏宽度，双击恢复对半"
-                                @pointerdown="beginDividerDrag"
-                                @dblclick="resetDivider"
-                            >
-                                <i></i>
-                            </div>
-                            <div
-                                class="workspace-pane workspace-pane--right"
-                                :class="{ 'is-active': activePane === 'right' }"
-                                data-puzzle-pane="right"
-                                aria-hidden="true"
-                            ></div>
-                        </div>
-                        <div ref="canvasHost" class="puzzle-canvas-host"></div>
-                        <FrameDrawOverlay
-                            v-if="groupDrawing && activeView"
-                            :viewport="activeView.viewport"
-                            :screen="activeView.screen"
-                            @create="handleFrameDrawCreate"
-                            @cancel="handleFrameDrawCancel"
-                        />
-                    </div>
-                    <footer class="play-dock">
-                        <div class="play-dock-main">
-                            <div class="play-dock-controls">
+                    <div class="play-hud">
+                        <div class="play-hud-main">
+                            <div class="play-hud-controls">
                                 <div
                                     class="reference-control"
                                     :class="{ 'is-disabled': blindMode, 'is-off': referenceOpacity === 0 && !blindMode }"
@@ -296,10 +259,10 @@ defineExpose({ getCanvasHost })
                                     <span :class="{ 'is-active': activePane === 'right' }">待拼区</span>
                                 </div>
                                 <button
-                                    class="dock-minimap-toggle"
+                                    class="hud-minimap-toggle"
                                     :class="{ 'is-active': minimapOpen }"
                                     type="button"
-                                    :title="minimapOpen ? '收起小地图，释放拼图区域' : '在底部展开小地图，不遮挡拼图'"
+                                    :title="minimapOpen ? '收起小地图，释放拼图区域' : '在顶部展开小地图，不遮挡拼图'"
                                     :aria-label="minimapOpen ? '收起小地图' : '展开小地图'"
                                     :aria-expanded="minimapOpen"
                                     aria-controls="puzzle-minimap"
@@ -337,7 +300,44 @@ defineExpose({ getCanvasHost })
                             :viewports="paneViewports"
                             @navigate="emit('minimap-navigate', $event)"
                         />
-                    </footer>
+                    </div>
+                </header>
+
+                <div class="play-main">
+                    <div class="play-stage">
+                        <div class="workspace-split" :style="{ gridTemplateColumns: workspaceColumns }">
+                            <div
+                                class="workspace-pane workspace-pane--left"
+                                :class="{ 'is-active': activePane === 'left' }"
+                                data-puzzle-pane="left"
+                            ></div>
+                            <div
+                                class="workspace-divider"
+                                role="separator"
+                                aria-label="左右栏分隔条，拖动调整宽度"
+                                aria-orientation="vertical"
+                                title="拖动调整左右栏宽度，双击恢复对半"
+                                @pointerdown="beginDividerDrag"
+                                @dblclick="resetDivider"
+                            >
+                                <i></i>
+                            </div>
+                            <div
+                                class="workspace-pane workspace-pane--right"
+                                :class="{ 'is-active': activePane === 'right' }"
+                                data-puzzle-pane="right"
+                                aria-hidden="true"
+                            ></div>
+                        </div>
+                        <div ref="canvasHost" class="puzzle-canvas-host"></div>
+                        <FrameDrawOverlay
+                            v-if="groupDrawing && activeView"
+                            :viewport="activeView.viewport"
+                            :screen="activeView.screen"
+                            @create="handleFrameDrawCreate"
+                            @cancel="handleFrameDrawCancel"
+                        />
+                    </div>
                 </div>
             </section>
 
