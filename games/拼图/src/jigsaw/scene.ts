@@ -472,7 +472,17 @@ export class PuzzleScene {
         }
         this.autoResolveOverlaps = true
         const before = this.capturePlacementSnapshot()
-        const movedGroupIds = this.engine.resolveAllOverlapsToNearestFree(this.paneBoundaryX)
+        const movedGroupIds: number[] = []
+        for (const paneId of this.paneIds) {
+            const allowed = new Set(
+                this.engine.groups
+                    .filter((group) => this.getPaneForGroup(group) === paneId)
+                    .map((group) => group.id),
+            )
+            if (allowed.size > 0) {
+                movedGroupIds.push(...this.engine.resolveAllOverlapsToNearestFree(this.paneBoundaryX, allowed))
+            }
+        }
         if (movedGroupIds.length === 0) {
             return 0
         }
@@ -599,7 +609,22 @@ export class PuzzleScene {
             return
         }
         const before = this.capturePlacementSnapshot()
-        const relocatedGroupIds = this.engine.resolveMovedGroupsToNearestFree(movedGroupIds, this.paneBoundaryX)
+        const movedPanes = new Set(
+            movedGroupIds
+                .map((groupId) => this.engine.getGroup(groupId))
+                .filter((group): group is NonNullable<typeof group> => Boolean(group))
+                .map((group) => this.getPaneForGroup(group)),
+        )
+        const allowed = new Set(
+            this.engine.groups
+                .filter((group) => movedPanes.has(this.getPaneForGroup(group)))
+                .map((group) => group.id),
+        )
+        const relocatedGroupIds = this.engine.resolveMovedGroupsToNearestFree(
+            movedGroupIds,
+            this.paneBoundaryX,
+            allowed,
+        )
         if (relocatedGroupIds.length === 0) {
             this.callbacks.onAction(action)
             return

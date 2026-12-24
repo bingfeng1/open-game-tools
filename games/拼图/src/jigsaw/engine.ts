@@ -652,7 +652,11 @@ export class JigsawEngine {
      * 自动模式下的局部整理：只检查本次移动过的组；有碰撞的组各自挪到最近空白位置。
      * 未重叠的移动组和所有静止组保持不动。返回实际挪动的组 id。
      */
-    resolveMovedGroupsToNearestFree(movedGroupIds: number[], paneBoundaryX?: number): number[] {
+    resolveMovedGroupsToNearestFree(
+        movedGroupIds: number[],
+        paneBoundaryX?: number,
+        allowedGroupIds?: Set<number>,
+    ): number[] {
         const relocated: number[] = []
         for (const groupId of movedGroupIds) {
             const group = this.getGroup(groupId)
@@ -660,12 +664,15 @@ export class JigsawEngine {
                 continue
             }
             const collides = this.groups.some(
-                (other) => other.id !== groupId && this.groupsOverlapByCells(group, other),
+                (other) =>
+                    other.id !== groupId &&
+                    (!allowedGroupIds || allowedGroupIds.has(other.id)) &&
+                    this.groupsOverlapByCells(group, other),
             )
             if (!collides) {
                 continue
             }
-            if (this.relocateGroupToNearestFree(groupId, paneBoundaryX)) {
+            if (this.relocateGroupToNearestFree(groupId, paneBoundaryX, allowedGroupIds)) {
                 relocated.push(groupId)
             }
         }
@@ -690,12 +697,15 @@ export class JigsawEngine {
                 continue
             }
             const collides = this.groups.some(
-                (other) => other.id !== group.id && this.groupsOverlapByCells(group, other),
+                (other) =>
+                    other.id !== group.id &&
+                    (!allowedGroupIds || allowedGroupIds.has(other.id)) &&
+                    this.groupsOverlapByCells(group, other),
             )
             if (!collides) {
                 continue
             }
-            if (this.relocateGroupToNearestFree(group.id, paneBoundaryX)) {
+            if (this.relocateGroupToNearestFree(group.id, paneBoundaryX, allowedGroupIds)) {
                 relocated.push(group.id)
             }
         }
@@ -1092,7 +1102,11 @@ export class JigsawEngine {
      * 把整个组移动到最近的、不与任何其他拼图视觉包围盒（含间距）相撞的位置。
      * 原本所属的分组框会自动扩到新位置；不会把组移进另一个原本不属于的分组框。
      */
-    private relocateGroupToNearestFree(groupId: number, paneBoundaryX?: number): boolean {
+    private relocateGroupToNearestFree(
+        groupId: number,
+        paneBoundaryX?: number,
+        allowedGroupIds?: Set<number>,
+    ): boolean {
         const group = this.getGroup(groupId)
         if (!group) {
             return false
@@ -1109,14 +1123,16 @@ export class JigsawEngine {
               ? 'left'
               : 'right'
         const padding = this.framePadding()
-        const ownerFrames = this.frames.filter((frame) => this.frameContainsGroup(frame, group))
+        const ownerFrames = group.trayId
+            ? []
+            : this.frames.filter((frame) => this.frameContainsGroup(frame, group))
         const beforeMembers = new Map<number, Set<number>>()
         for (const frame of ownerFrames) {
             beforeMembers.set(frame.id, new Set(this.memberGroupIdsInRect(frame)))
         }
-        const otherFrames = this.frames.filter((frame) => !ownerFrames.includes(frame))
+        const otherFrames = group.trayId ? [] : this.frames.filter((frame) => !ownerFrames.includes(frame))
         const obstacles = this.groups
-            .filter((other) => other.id !== groupId)
+            .filter((other) => other.id !== groupId && (!allowedGroupIds || allowedGroupIds.has(other.id)))
             .map((other) => expandRect(this.getGroupBounds(other), gap))
 
         const isCollisionFree = (dx: number, dy: number): boolean => {

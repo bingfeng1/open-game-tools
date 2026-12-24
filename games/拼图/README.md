@@ -278,3 +278,8 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - PlayView 移除“移出重叠”“新建分组”按钮及 FrameDrawOverlay/框选状态/events；App/composable 移除 handleSpreadOverlaps、handleCreateFrame 导出/绑定。引擎与 Scene 的旧分组框渲染及标题交互保留（无新建入口）；FrameDrawOverlay.vue 文件保留。
 - `autoResolveOverlaps = ref(true)`；新场景启动自动调用 enableAutoResolveOverlaps，按钮可手动关闭。
 - 验证：vue-tsc/build 通过；浏览器自动化未完成，需人工确认按钮布局与自动整理初始状态。
+
+### 2026-12-24 修复：自动整理只处理同窗格
+
+- `engine.resolveMovedGroupsToNearestFree` / `resolveAllOverlapsToNearestFree` / `relocateGroupToNearestFree` 增加可选 allowedGroupIds：碰撞与障碍只检查同窗格；tray 组忽略 frames。`scene.afterMove` 用移动组所在窗格的组集；`enableAutoResolveOverlaps` 按 paneId 分别整理。修复多窗格共享世界坐标时隐藏组把移动拼图挤走。
+- 验证：vue-tsc/build 通过；用户实测“开关自动整理后正常”佐证根因，需再确认默认开启不复发。

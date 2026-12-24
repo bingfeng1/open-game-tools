@@ -299,3 +299,10 @@
 ### 2026-12-24 调整：移除“重新打散”
 
 - 用户要求去掉重新打散功能。PlayView 移除顶栏“重新打散”按钮和 `reshuffle` emit；App 移除 `@reshuffle`/destructure；useJigsawGame 移除 `handleReshuffle` 函数及导出。初次开局、继续、再拼一次等仍使用各自动作，不受影响；无重新打散入口。
+
+### 2026-12-24 修复：自动整理误判其他窗格的拼图为重叠
+
+- 用户反馈地狱 8 片时拖到红框位置松手就跑出框外，怀疑有隐藏拼图占位；开关自动整理后恢复。根因：自动整理默认开启后，`resolveMovedGroupsToNearestFree` 的碰撞检查/最近空位障碍仍扫描所有世界的组；多窗格（托盘/待拼/完成区）可共享世界坐标，其他窗格中不可见的组被误认为阻挡，移动组被判碰撞并搬到最近空位。
+- `engine.resolveMovedGroupsToNearestFree(groupIds,boundary?,allowedGroupIds?)` 与 `resolveAllOverlapsToNearestFree(boundary?,allowed?)`：碰撞 others、`relocateGroupToNearestFree` 的 obstacles 只取 allowedGroupIds；托盘组不参与命名分组框 owner/other frames（`relocate` 按 group.trayId 清空 frames 约束）。
+- `scene.afterMove` 取移动组所在窗格的组集作为 allowed；`enableAutoResolveOverlaps` 按每个 paneId 分组循环调用全量整理（不再一次扫所有世界组）。`spreadOverlaps` 仍只对 active pane 的 allowed 集合整理。
+- 效果：默认开启的自动整理只处理当前窗格内真实的重叠，不再被其他窗格的隐藏拼图挤出。验证：vue-tsc/build 通过；浏览器人工已由用户通过开关自动整理确认原症状可消失，修复仍需人工确认默认开启也不复现。
