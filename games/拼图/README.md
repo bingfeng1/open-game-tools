@@ -261,3 +261,9 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - `scene.handleGroupDrop`：移除 targetIsTray 的无吸附分支；所有目标窗格调用 `planSnap`，allowedAnchors 仍按同窗格过滤；`planFrameSnap` 仅 target left。托盘内按难度规则吸附/合并，组 trayId 保持目标托盘。
 - 完成：新增 `scene.isCompletionInBoard()`（engine.snapshot.complete 且 getPaneForGroup(group)==='left'）；`handleSceneAction`/`launchRuntime` 用它 gate `finishGame`；托盘里拼完整只保存不结算。
 - 验证：vue-tsc/build 通过；浏览器自动化未完成，需人工验收托盘吸附合并、组跨窗格拖放、完成区结算门控。
+
+### 2026-12-24 调整：待拼区与分组区域对调
+
+- `.workspace-left` 顺序：left pane → workspace-left-divider → right pane（inline flexGrow=leftGroupWeight）；`workspace-divider` 后 `.group-area` 改为 grid column3 的整列分组区域。上下分隔调完成区/待拼区高度；左右分隔调左列/右侧分组区域宽度。场景不受影响（窗格由 data-puzzle-pane 动态识别）。
+- CSS：workspace-left 的两个 pane 都 flex:1 min-height:120；workspace-split > .group-area grid-column3；group-area 删除 flex:1/inline flexGrow 依赖。
+- 验证：vue-tsc/build 通过；浏览器自动化未完成，需人工确认新位置和拖拽/吸附/结算仍正常。

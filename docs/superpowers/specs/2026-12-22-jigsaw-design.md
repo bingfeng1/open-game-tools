@@ -275,3 +275,10 @@
 - 拖放：删除 `handleGroupDrop` 里 targetIsTray 的 early-return；所有窗格都用 `planSnap(...allowedAnchors)`，allowed 仍只包含同一窗格的其它组。托盘内因此按难度正常吸合/合并；画框吸附仍仅 `targetPane === 'left'`。组的 trayId 在落点先按目标设置，合并时沿用被拖动组。
 - 完成判定：`scene.isCompletionInBoard()` 要求 `engine.snapshot().complete`（单组、rotation=0、flipped=false、x/y 相同）且该组 `getPaneForGroup(group)==='left'`。`useJigsawGame.handleSceneAction` 和 `launchRuntime` 恢复后都用它门控 `finishGame`；托盘/右侧里拼成整图不结算、不弹完成层，只照常保存。进度仍按组数统计。
 - 验证：vue-tsc/build 通过；浏览器自动化未完成，人工确认托盘内吸附/合并、整组拖回完成区、托盘内拼完整不结算、进入完成区后正确结算。
+
+### 2026-12-24 调整：右侧与左下区域对调
+
+- 用户要求把右侧待拼区和左下多托盘分组区域对调。当前布局：左列上方为拼图完成区、下方为右侧待拼区（`[data-puzzle-pane="right"]`）；中间纵向分隔条右侧整块为分组区域，内含默认 1 个/可扩到 9 个托盘。
+- 模板：`.workspace-left` 内依次为 left pane、`.workspace-left-divider`、right pane（inline flexGrow=leftGroupWeight）；`.workspace-divider` 后为 `.group-area` 作为 grid column3，跨满整列高度；分组托盘逻辑不变。上下分隔条现在调的是完成区与待拼区高度；左右分隔条调左列与右侧分组区域宽度。
+- CSS：`.workspace-left > .workspace-pane--left/right` 都是 flex:1 min-height:120；`.workspace-split > .group-area { grid-column:3; }`；`.group-area` 不再 flex 子项/不接收 leftGroupWeight。窗格仍按 DOM `data-puzzle-pane` 动态发现，相机/归属/托盘吸附不变。
+- 验收：左侧上方完成区、下方待拼区；右侧分组托盘整列高度；托盘网格/拖拽大小/±/删除、窗格独立缩放平移、托盘吸附、完成区结算门控仍正常；左右/上下分隔条调整正确。

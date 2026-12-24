@@ -421,63 +421,16 @@ defineExpose({ getCanvasHost })
                                 ></div>
                                 <div
                                     class="workspace-left-divider"
-                                    title="拖动调整拼图完成区与分组区域高度"
+                                    title="拖动调整拼图完成区与待拼区高度"
                                     @pointerdown="beginLeftSplitDrag"
                                 ><i></i></div>
-                                <section class="group-area" :style="{ flexGrow: leftGroupWeight }">
-                                    <div class="group-area-head">
-                                        <span>分组区域</span>
-                                        <button
-                                            class="group-area-add"
-                                            type="button"
-                                            :disabled="trayIds.length >= 9"
-                                            title="添加一个独立分组托盘，最多 3×3 个"
-                                            aria-label="添加分组区域"
-                                            @click="emit('add-group-tray')"
-                                        >
-                                            <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
-                                            <span>添加区域</span>
-                                        </button>
-                                    </div>
-                                    <div class="group-tray-grid">
-                                        <template v-for="(row, rowIndex) in trayRows" :key="rowIndex">
-                                            <div class="group-tray-row" :style="{ flexGrow: trayRowWeights[rowIndex] ?? 1 }">
-                                                <template v-for="(trayId, columnIndex) in row" :key="trayId">
-                                                    <section class="group-tray" :style="{ flexGrow: trayColWeights[rowIndex]?.[columnIndex] ?? 1 }">
-                                                        <header class="group-tray-head">
-                                                            <span>分组 {{ trayIds.indexOf(trayId) + 1 }}</span>
-                                                            <button
-                                                                type="button"
-                                                                class="group-tray-remove"
-                                                                :disabled="trayIds.length <= 1"
-                                                                :title="trayIds.length <= 1 ? '至少保留一个分组区域' : '删除这个分组区域（拼图退回待拼区）'"
-                                                                :aria-label="`删除分组区域 ${trayIds.indexOf(trayId) + 1}`"
-                                                                @click="emit('remove-group-tray', trayId)"
-                                                            >×</button>
-                                                        </header>
-                                                        <div
-                                                            class="workspace-pane group-tray-view"
-                                                            :class="{ 'is-active': activePane === trayId }"
-                                                            :data-puzzle-pane="trayId"
-                                                        ></div>
-                                                    </section>
-                                                    <div
-                                                        v-if="columnIndex < row.length - 1"
-                                                        class="group-tray-splitter group-tray-splitter--vertical"
-                                                        title="拖动调整左右大小"
-                                                        @pointerdown="beginTrayColumnResize($event, rowIndex, columnIndex)"
-                                                    ><i></i></div>
-                                                </template>
-                                            </div>
-                                            <div
-                                                v-if="rowIndex < trayRows.length - 1"
-                                                class="group-tray-splitter group-tray-splitter--horizontal"
-                                                title="拖动调整上下大小"
-                                                @pointerdown="beginTrayRowResize($event, rowIndex)"
-                                            ><i></i></div>
-                                        </template>
-                                    </div>
-                                </section>
+                                <div
+                                    class="workspace-pane workspace-pane--right"
+                                    :class="{ 'is-active': activePane === 'right' }"
+                                    data-puzzle-pane="right"
+                                    :style="{ flexGrow: leftGroupWeight }"
+                                    aria-hidden="true"
+                                ></div>
                             </div>
                             <div
                                 class="workspace-divider"
@@ -490,12 +443,60 @@ defineExpose({ getCanvasHost })
                             >
                                 <i></i>
                             </div>
-                            <div
-                                class="workspace-pane workspace-pane--right"
-                                :class="{ 'is-active': activePane === 'right' }"
-                                data-puzzle-pane="right"
-                                aria-hidden="true"
-                            ></div>
+                            <section class="group-area">
+                                <div class="group-area-head">
+                                    <span>分组区域</span>
+                                    <button
+                                        class="group-area-add"
+                                        type="button"
+                                        :disabled="trayIds.length >= 9"
+                                        title="添加一个独立分组托盘，最多 3×3 个"
+                                        aria-label="添加分组区域"
+                                        @click="emit('add-group-tray')"
+                                    >
+                                        <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+                                        <span>添加区域</span>
+                                    </button>
+                                </div>
+                                <div class="group-tray-grid">
+                                    <template v-for="(row, rowIndex) in trayRows" :key="rowIndex">
+                                        <div class="group-tray-row" :style="{ flexGrow: trayRowWeights[rowIndex] ?? 1 }">
+                                            <template v-for="(trayId, columnIndex) in row" :key="trayId">
+                                                <section class="group-tray" :style="{ flexGrow: trayColWeights[rowIndex]?.[columnIndex] ?? 1 }">
+                                                    <header class="group-tray-head">
+                                                        <span>分组 {{ trayIds.indexOf(trayId) + 1 }}</span>
+                                                        <button
+                                                            type="button"
+                                                            class="group-tray-remove"
+                                                            :disabled="trayIds.length <= 1"
+                                                            :title="trayIds.length <= 1 ? '至少保留一个分组区域' : '删除这个分组区域（拼图退回待拼区）'"
+                                                            :aria-label="`删除分组区域 ${trayIds.indexOf(trayId) + 1}`"
+                                                            @click="emit('remove-group-tray', trayId)"
+                                                        >×</button>
+                                                    </header>
+                                                    <div
+                                                        class="workspace-pane group-tray-view"
+                                                        :class="{ 'is-active': activePane === trayId }"
+                                                        :data-puzzle-pane="trayId"
+                                                    ></div>
+                                                </section>
+                                                <div
+                                                    v-if="columnIndex < row.length - 1"
+                                                    class="group-tray-splitter group-tray-splitter--vertical"
+                                                    title="拖动调整左右大小"
+                                                    @pointerdown="beginTrayColumnResize($event, rowIndex, columnIndex)"
+                                                ><i></i></div>
+                                            </template>
+                                        </div>
+                                        <div
+                                            v-if="rowIndex < trayRows.length - 1"
+                                            class="group-tray-splitter group-tray-splitter--horizontal"
+                                            title="拖动调整上下大小"
+                                            @pointerdown="beginTrayRowResize($event, rowIndex)"
+                                        ><i></i></div>
+                                    </template>
+                                </div>
+                            </section>
                         </div>
                         <div ref="canvasHost" class="puzzle-canvas-host"></div>
                         <FrameDrawOverlay

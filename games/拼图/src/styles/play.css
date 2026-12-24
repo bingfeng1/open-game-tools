@@ -746,7 +746,8 @@
     min-height: 0;
 }
 
-.workspace-left > .workspace-pane--left {
+.workspace-left > .workspace-pane--left,
+.workspace-left > .workspace-pane--right {
     flex: 1 1 0;
     min-height: 120px;
 }
@@ -774,9 +775,12 @@
     background: rgba(125, 91, 53, 0.55);
 }
 
+.workspace-split > .group-area {
+    grid-column: 3;
+}
+
 .group-area {
     display: flex;
-    flex: 1 1 0;
     flex-direction: column;
     min-height: 100px;
     min-width: 0;
