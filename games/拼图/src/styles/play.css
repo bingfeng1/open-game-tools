@@ -542,8 +542,7 @@
     inset: 0;
     z-index: 2;
     display: grid;
-    grid-template-rows: minmax(0, 1fr);
-    grid-auto-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1.6fr) 10px minmax(0, 1fr);
     pointer-events: none;
 }
 
@@ -558,14 +557,21 @@
 
 .workspace-pane--left {
     grid-column: 1;
+    grid-row: 1;
 }
 
 .workspace-pane--right {
+    grid-column: 1;
+    grid-row: 3;
+}
+
+/* 互换后：待拼区占右侧整列，分组区域落到左下（棋盘下方）。 */
+.workspace-split.is-scatter-right .workspace-pane--right {
     grid-column: 3;
+    grid-row: 1 / span 3;
 }
 
 .workspace-pane.is-active {
-    background: rgba(255, 252, 244, 0.035);
     box-shadow: inset 0 0 0 1.5px rgba(107, 133, 109, 0.28);
 }
 
@@ -597,6 +603,7 @@
     position: relative;
     z-index: 4;
     grid-column: 2;
+    grid-row: 1 / span 3;
     display: grid;
     place-items: center;
     min-height: 0;
@@ -726,6 +733,52 @@
     background: rgba(223, 235, 218, 0.9);
 }
 
+.layout-tools {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid rgba(125, 91, 53, 0.17);
+    border-radius: 999px;
+    background: rgba(250, 245, 236, 0.88);
+    box-shadow: 0 2px 6px rgba(75, 55, 32, 0.08);
+}
+
+.layout-tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 999px;
+    color: #655847;
+    background: transparent;
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.layout-tool .icon {
+    width: 14px;
+    height: 14px;
+}
+
+.layout-tool:hover {
+    color: var(--accent-dark);
+    background: rgba(166, 90, 45, 0.09);
+}
+
+.layout-tool.is-active {
+    color: #3f5848;
+    background: rgba(223, 235, 218, 0.9);
+}
+
 @media (max-width: 900px) {
     .play-hud {
         gap: 8px;
@@ -738,22 +791,10 @@
 
 }
 
-.workspace-left {
-    grid-column: 1;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-}
-
-.workspace-left > .workspace-pane--left,
-.workspace-left > .workspace-pane--right {
-    flex: 1 1 0;
-    min-height: 120px;
-}
-
 .workspace-left-divider {
     display: grid;
+    grid-column: 1;
+    grid-row: 2;
     flex: 0 0 10px;
     place-items: center;
     cursor: row-resize;
@@ -775,17 +816,19 @@
     background: rgba(125, 91, 53, 0.55);
 }
 
-.workspace-split > .group-area {
-    grid-column: 3;
-}
-
 .group-area {
     display: flex;
     flex-direction: column;
+    grid-column: 3;
+    grid-row: 1 / span 3;
     min-height: 100px;
     min-width: 0;
     overflow: hidden;
-    background: rgba(255, 250, 241, 0.35);
+}
+
+.workspace-split.is-scatter-right .group-area {
+    grid-column: 1;
+    grid-row: 3;
 }
 
 .group-area-head {

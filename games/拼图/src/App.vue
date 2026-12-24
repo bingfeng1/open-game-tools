@@ -42,11 +42,16 @@ const {
     handleHint,
     autoResolveOverlaps,
     handleToggleAutoResolve,
+    scatterSide,
+    handleArrangeScatter,
+    handleSwapScatterSide,
     referenceOpacity,
     edgeMarksVisible,
     blindMode,
     handleSetReferenceOpacity,
     handleToggleEdgeMarks,
+    viewLocked,
+    handleToggleViewLock,
     handleRotateSelected,
     canRotateSelected,
     handleFlipSelected,
@@ -183,15 +188,20 @@ onBeforeUnmount(() => {
             :reference-opacity="referenceOpacity"
             :edge-marks-visible="edgeMarksVisible"
             :blind-mode="blindMode"
+            :view-locked="viewLocked"
             :tray-ids="trayIds"
+            :scatter-side="scatterSide"
             :elapsed-ms="elapsedMs"
             :save-state="saveState"
             @back="handleBackToSetup"
             @hint="handleHint"
             @toggle-auto-resolve="handleToggleAutoResolve"
+            @arrange-scatter="handleArrangeScatter"
+            @swap-scatter-side="handleSwapScatterSide"
             @rotate-selected="handleRotateSelected"
             @reference-opacity="handleSetReferenceOpacity"
             @toggle-edge-marks="handleToggleEdgeMarks"
+            @toggle-view-lock="handleToggleViewLock"
             @add-group-tray="handleAddGroupTray"
             @remove-group-tray="handleRemoveGroupTray"
             @minimap-navigate="handleMinimapNavigate"

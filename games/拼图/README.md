@@ -276,10 +276,44 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 ### 2026-12-24 调整：移除无用按钮，自动整理默认开启
 
 - PlayView 移除“移出重叠”“新建分组”按钮及 FrameDrawOverlay/框选状态/events；App/composable 移除 handleSpreadOverlaps、handleCreateFrame 导出/绑定。引擎与 Scene 的旧分组框渲染及标题交互保留（无新建入口）；FrameDrawOverlay.vue 文件保留。
-- `autoResolveOverlaps = ref(true)`；新场景启动自动调用 enableAutoResolveOverlaps，按钮可手动关闭。
+- `autoResolveOverlaps = ref(true)`；新场景启动自动调用 enableAutoResolveOverlaps，按钮可手动关闭。（后续已按用户要求改回默认关闭，见文末“左上画面锁定 + 自动整理默认关闭”。）
 - 验证：vue-tsc/build 通过；浏览器自动化未完成，需人工确认按钮布局与自动整理初始状态。
 
 ### 2026-12-24 修复：自动整理只处理同窗格
 
 - `engine.resolveMovedGroupsToNearestFree` / `resolveAllOverlapsToNearestFree` / `relocateGroupToNearestFree` 增加可选 allowedGroupIds：碰撞与障碍只检查同窗格；tray 组忽略 frames。`scene.afterMove` 用移动组所在窗格的组集；`enableAutoResolveOverlaps` 按 paneId 分别整理。修复多窗格共享世界坐标时隐藏组把移动拼图挤走。
 - 验证：vue-tsc/build 通过；用户实测“开关自动整理后正常”佐证根因，需再确认默认开启不复发。
+
+### 2026-12-24 调整：去掉分组区蒙版、待拼区可互换、“整理”按钮
+
+- **不要给覆盖画布的布局层加底色**：`.group-area` 之前的 `rgba(255,250,241,.35)` 背景和 `.workspace-pane.is-active` 的 `.035` 高亮会盖在 Konva 画布上，导致拖进右侧分组区域的拼图发灰/褪色。现在两者都透明，激活态只用 inset box-shadow 描边。
+- 互换：`useJigsawGame.scatterSide`（`'bottom'|'right'`，持久化到 `SavedSession.scatterSide?`，缺省 bottom）控制布局。`PlayView` 的 `.workspace-split` 直接用 grid 摆放 left / 上下分隔 / right / 左右分隔 / group-area（不再有 `.workspace-left` 包裹）；`.is-scatter-right` 时 right 占列3跨3行、group-area 落列1行3。窗格身份不变：`right` 始终是待拼区（世界边界右侧，无 trayId），托盘照旧用 `trayId`；互换只是屏幕位置。`scene.relayoutPanes()` 重新测量并 fitAll；`handleSwapScatterSide` 切换后会自动 `arrangeScatter`。
+- 散落方向：`ScatterOrientation='horizontal'|'vertical'`。`scatter.layoutSlots` 横排仍按 `TARGET_TRAY_ASPECT=2.3` 按行填充；竖排是同一网格转置（按列填充）。`JigsawEngine.create(board,seed,difficulty,scatterOrientation)` 按方向新建散落；继续旧存档不改位置。改动布局后要重新 fit 窗格：`scene.relayoutPanes()`（别直接改 CSS 后只等 ResizeObserver，它只保中心不重新 fit）。
+- “整理”：`engine.rearrangeScatterGroups(orientation)` 只动待拼区（无 trayId 且中心在 boundary 右侧）的组：按中心排序，用 `getScatterArrangeSlots` 的槽位（≥初始槽位，有合并组按最大包围盒放大）把整组移过去，保留组内布局/rotation/flipped，不改步数、不动完成区和托盘。`scene.arrangeScatter` 负责 fit 待拼区相机、0.24s 补间与 `onAction('arrange')`；`handleArrangeScatter` 处理 toast 和 busy。场景新增 `isBusy` getter 供按钮守卫。
+- 入口：HUD 控制行 `.layout-tools` 两个 `.layout-tool` 按钮（“整理”“互换位置”）；图标 `i-arrange`/`i-swap`。1024/1440 下已在 headless Chrome 验证可见、顶栏不溢出；6 片实测横排 3×2 ↔ 竖排 2×3、刷新继续恢复 right、拖走一片后整理为 3+2 紧凑网格。纯模型自测 6/16/32/48 片横竖块比例与无重叠、合并组/托盘/完成区过滤通过（临时脚本已删）。`vue-tsc --noEmit` 通过；按仓库约定未自动跑 build，请手动 `pnpm run build:拼图` 验收并生成 `result/拼图/index.html`。
+
+### 2026-12-24 调整：左上画面锁定 + 自动整理默认关闭
+
+- 画面锁定：`useJigsawGame.viewLocked`（页面内存，默认 false）+ `handleToggleViewLock`；新场景建好后调用 `scene.setLeftViewLocked(viewLocked.value)` 同步。PlayView HUD `.layout-tools` 增加第三个按钮“锁定画面 / 已锁定”（`aria-pressed`、`i-lock`），App 绑定 `:view-locked` 与 `@toggle-view-lock`。
+- `PuzzleScene.leftViewLocked` / `setLeftViewLocked`：`beginPan` 在 `paneId==='left' && leftViewLocked` 时直接 return → 左上拼图区域空白左键拖动不再平移画面；`centerOnWorld` 目标为 left 且锁定时 return → 小地图点击也不会移动左上视野；正在进行的平移会在上锁时通过 `panCleanup` 停止。滚轮 `zoomAt`、`zoomBy`、`fitActivePane`、`fitAll`、窗口 resize 的 `centerOn`、互换后的 `relayoutPanes` 都不受锁影响（仍可缩放/适应）；右侧待拼区和各托盘仍可自由拖动平移。
+- 锁定的是画面（相机平移），不是拼图：拼图块拖动/旋转/吸附/合并、分组框拖动、拆片等照常；上锁只限制左上窗格的平移。
+- 自动整理默认关闭：`autoResolveOverlaps = ref(false)`，刷新页面后初始为关闭；`launchRuntime` 的 `if (autoResolveOverlaps.value) enableAutoResolveOverlaps()` 因此不会自动清理；按钮仍可手动开启，开启后本页面会话内跨对局保留原语义。
+- 验证：`vue-tsc --noEmit` 通过；headless Chrome 实测 1440×900 与 1024×768：默认 `.tool-button--auto` 非 active；锁定按钮显示“锁定画面/已锁定”、`aria-pressed` 正确、顶栏不溢出；未锁时左上拖动改变 viewport，上锁后左上拖动 viewport 完全不变，右侧待拼区拖动仍改变；上锁时左上滚轮缩小 viewport 宽度（2068→1880）、缩放按钮继续缩小（→1566）、适应按钮正常回到 fit 尺寸；解锁后左上拖动恢复；刷新页面后锁定与自动整理均回默认关闭，继续存档正常。按仓库约定未自动跑 build，请手动 `pnpm run build:拼图` 生成 `result/拼图/index.html`。
+
+### 2026-12-24 调整：画框右侧留出零散拼图缓冲区
+
+- 用户反馈：左上拼图区域在示例图左边可以临时放零散拼图，但放到右边会被自动挪进拼图内或右下方。根因：`getWorkspacePaneBoundaryX` 之前只在画框右侧留 `trayMinX - safeGap`（6 片时约 428 世界单位，小于一块拼图约 880 宽）；`handleGroupDrop` 对左栏落点按这条边界把整组夹回（抓取偏移越大夹得越多，实测右缘落点被左推 80 世界单位≈27px）；被夹进画框附近后还可能触发画框吸附/自动整理最近空位，看起来像被自动挪走。
+- 修复：`scatter.getScatterMetrics` 现在同时算 `boundaryX`、`trayMinX`：`boundaryX = board.width + max(slotW, slotH) * 3`，即左上拼图板在画框右侧拥有约 3 个拼块槽位的零散拼图缓冲区；初始待拼区起点 `trayMinX = boundaryX + safeGap`。`getWorkspacePaneBoundaryX` 返回 `boundaryX`；`createScatteredGroups`、`getScatterArrangeSlots` 的 regionGap 同步后移，仍全部在边界右侧，横竖排布/seed 确定性不变。`engine.rearrangeScatterGroups(orientation, boundary = ...)` 可接收场景的 `paneBoundaryX`，scene 改为传 `this.paneBoundaryX`。
+- 旧存档迁移（必须）：新增 `SavedSession.scatterLayoutVersion?: number`（当前 `2`，`buildSavedSession` 写入；v5 校验只允许 2 或缺省）。旧记录没有该字段时，`useJigsawGame.launchRuntime` 在 `JigsawEngine.restore` 前调用 `migrateLegacyScatterLayout(board, groups, frames)`：按旧公式 `max(board.width+gap, board.width+0.65*slot-safeGap)` 重新算旧边界，把中心在旧边界右侧的非托盘组整体右移 `newBoundary - legacyBoundary`，左栏组与托盘组不动，右栏命名框一起平移；随后 `handleContinue` 末尾的 `persistNow` 写回版本 2，之后不再迁移。保留相对布局、组内 rotation/flipped、步数、进度。
+- 小地图导航：`scene.centerOnWorld` 在两个左右视口都包含世界点时按 `paneBoundaryX` 优先选对应栏（左栏视口现在可能伸过分界线）；仅当带边界过滤后无候选时才退回原来的包含集合。
+- 验证：`vue-tsc --noEmit` 通过；纯模型 6/12/32/300 片校验 `boundary - board.width >= 最大拼块宽`、横竖初始散落都在 boundary 右侧且无重叠、整理槽位仍 ≥ boundary；模拟旧存档迁移：旧待拼区组精确还原到迁移前位置，左栏组/托盘组/左框不动、右框跟随右移。headless Chrome 6 片简单：画框内右半/画框右侧 pane 边缘/右下角三处放下，世界坐标偏差均 ≤6（≈2px 取整误差），不再被夹回（修复前右缘落点漂移 -80 世界单位）；注入去掉版本且待拼区左移的旧格式存档后继续，3 个待拼区拼图均回到原坐标（dx=0、dy=0），3 个左栏拼图不动，存档写回 `scatterLayoutVersion: 2`。按仓库约定未自动跑 build，请手动 `pnpm run build:拼图` 验收。
+
+### 2026-12-24 修复：分组托盘只剩一两块时继续游戏被放大到整栏
+
+- 用户反馈：分组区域只剩一两张拼图时，暂存返回首页再继续，拼图被放大得很大且无法缩小。根因有两条：
+  1. `PaneCamera.fit` 按“内容填满窗格”算比例：托盘只有 1–2 块时 fit 比例约 0.7，一块就被画到约 600px；同时 `minScale = scale * 0.72` 只允许缩到适应比例的 72%，看起来缩不回去。
+  2. 场景构造时在 `fitAll()` **之前**把 `right` 相机复制给 `tray-1`；此时 `right` 还没 fit，是默认 scale 1 的 identity，所以默认托盘初始相机是 1:1（新局 6 片时待拼区约 0.15）。拖进托盘的拼图会按 1:1 巨大尺寸显示，跨尺度抓取也错位。
+- 相机：`PaneCamera.fitScaleFor(bounds)` 拆出只算比例；`fit(bounds, { maxScale })` 可限制最多放大到的比例，`minScale = Math.max(0.02, scale * 0.2)`（可从适应比例继续缩小到 20%，约 5 倍）。
+- `scene.fitAll()`：依次 fit `left`（画框，无上限）→ fit `right`（有内容时上限=画框适配比例；无内容则复制 left 相机）→ 每个托盘（有内容时 fit 且上限=`getRightFitScale()`：待拼区内容自身的适配比例并以画框适配比例为上限，待拼区为空时退回画框比例；无内容则复制 right 相机）。删掉构造器在 fit 前复制 right→托盘 的循环。`fitActivePane`、`arrangeScatter` 用的 `fitPane` 都复用 `fitPaneToContent`（返回是否适配）；空窗格不再被 fit 成 identity。
+- 效果：新局默认托盘相机与待拼区同尺度（6 片简单约 0.1408 而非 1），拖入托盘尺寸/抓取正常；2 块托盘退出→继续前后同为 0.1408（不再放大）；10 格滚轮可从 0.1408 缩到 0.0543（旧下限约 0.101）；“适应”回到上限 0.1334 而非撑满整栏；待拼区清空后继续，右窗格复制画框相机（0.3453）、托盘按 6 块内容 fit（0.1849），无异常。
+- 验证：`vue-tsc --noEmit` 通过；headless Chrome 实测 1440×900（新局 6 片简单、拖 2 块到托盘、暂存返回首页、继续；以及把 6 块全放托盘后继续）无 console 异常；截图对比退出前与继续后托盘内 2 块位置/尺寸一致。按仓库约定未自动跑 build，请手动 `pnpm run build:拼图` 验收。

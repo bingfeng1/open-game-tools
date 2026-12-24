@@ -7,10 +7,11 @@ import { buildMinimapGeometry } from '../jigsaw/minimap'
 import { createBoardGeometry } from '../jigsaw/outline'
 import { findPreset } from '../jigsaw/presets'
 import { newSeed } from '../jigsaw/random'
+import { migrateLegacyScatterLayout } from '../jigsaw/scatter'
 import { MAX_SAVED_SESSIONS, newSessionId } from '../jigsaw/session'
 import { PuzzleScene, type SceneAction } from '../jigsaw/scene'
 import type { SavedSession } from '../jigsaw/storage'
-import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, PaneViewports, Point, PuzzleFrame, SavedGroup } from '../jigsaw/types'
+import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, PaneViewports, Point, PuzzleFrame, SavedGroup, ScatterOrientation, ScatterSide } from '../jigsaw/types'
 import { useFeedback } from './useFeedback'
 import { useGameTimer } from './useGameTimer'
 import { usePuzzleImage } from './usePuzzleImage'
@@ -39,6 +40,8 @@ interface LaunchOptions {
     sessionId: string
     difficulty: Difficulty
     blindMode?: boolean
+    scatterSide?: ScatterSide
+    scatterLayoutVersion?: number
     groups?: SavedGroup[]
     frames?: PuzzleFrame[]
     moves?: number
@@ -63,7 +66,8 @@ export function useJigsawGame(options: GameComposableOptions) {
     const completion = ref<CompletionResult | null>(null)
     const minimapGeometry = shallowRef<MinimapGeometry | null>(null)
     const paneViewports = shallowRef<PaneViewports | null>(null)
-    const autoResolveOverlaps = ref(true)
+    const autoResolveOverlaps = ref(false)
+    const viewLocked = ref(false)
     const referenceOpacity = ref(38)
     const edgeMarksVisible = ref(false)
     const blindMode = ref(false)
@@ -73,6 +77,10 @@ export function useJigsawGame(options: GameComposableOptions) {
         () => difficulty.value === 'hell' && !complete.value && selectedGroupId.value !== null,
     )
     const trayIds = ref<string[]>(['tray-1'])
+    const scatterSide = ref<ScatterSide>('bottom')
+    const scatterOrientation = computed<ScatterOrientation>(() =>
+        scatterSide.value === 'right' ? 'vertical' : 'horizontal',
+    )
 
     const {
         toast,
@@ -144,6 +152,8 @@ export function useJigsawGame(options: GameComposableOptions) {
             difficulty: runtime.difficulty,
             blindMode: runtime.blindMode,
             trays: [...trayIds.value],
+            scatterSide: scatterSide.value,
+            scatterLayoutVersion: 2,
             image: imagePayload,
             targetCount: runtime.targetCount,
             cols: runtime.cols,
@@ -233,16 +243,29 @@ export function useJigsawGame(options: GameComposableOptions) {
             height: image.height,
             difficulty: launch.difficulty,
         })
-        const engine = launch.groups
+        // 旧存档的待拼区世界坐标按旧边界生成；继续时先整体右移到新边界外再恢复，
+        // 否则新留出的画框右侧缓冲区会把旧待拼区拼图误归到左上拼图板。
+        const migrated =
+            launch.groups && launch.scatterLayoutVersion !== 2
+                ? migrateLegacyScatterLayout(board, launch.groups, launch.frames ?? [])
+                : null
+        const restoredGroups = migrated?.groups ?? launch.groups
+        const restoredFrames = migrated?.frames ?? launch.frames
+        const engine = restoredGroups
             ? JigsawEngine.restore(
                   board,
-                  launch.groups,
+                  restoredGroups,
                   launch.moves ?? 0,
                   launch.hints ?? 0,
                   launch.difficulty,
-                  launch.frames ?? [],
+                  restoredFrames ?? [],
               )
-            : JigsawEngine.create(board, launch.seed, launch.difficulty)
+            : JigsawEngine.create(
+                  board,
+                  launch.seed,
+                  launch.difficulty,
+                  launch.scatterSide === 'right' ? 'vertical' : 'horizontal',
+              )
         const runtime: ActiveRuntime = {
             engine,
             image,
@@ -257,6 +280,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
         active = runtime
         difficulty.value = launch.difficulty
+        scatterSide.value = launch.scatterSide ?? 'bottom'
         minimapGeometry.value = null
         paneViewports.value = null
         adoptImage(image, launch.targetCount)
@@ -296,6 +320,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             })
             runtime.scene.setReferenceOpacity(runtime.blindMode ? 0 : referenceOpacity.value / 100)
             runtime.scene.setEdgeMarksVisible(edgeMarksVisible.value)
+            runtime.scene.setLeftViewLocked(viewLocked.value)
             minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups, engine.frames)
             if (autoResolveOverlaps.value) {
                 runtime.scene.enableAutoResolveOverlaps()
@@ -431,6 +456,53 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
     }
 
+    /** “整理”按钮：把待拼区里散落的拼图重排紧凑；左下是横排，右侧是竖排。 */
+    function handleArrangeScatter(): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        if (runtime.scene.isBusy) {
+            showToast('正在整理拼图，请稍候')
+            return
+        }
+        const count = runtime.scene.arrangeScatter(scatterOrientation.value)
+        if (count === null) {
+            return
+        }
+        if (count === 0) {
+            showToast('待拼区里没有可整理的拼图')
+            return
+        }
+        showToast(`已整理 ${count} 组散落拼图`)
+    }
+
+    /**
+     * 互换按钮：待拼区与右侧分组区域互换位置（左下↔右侧）。
+     * 切换后散落拼图自动按新方向重排（左下横排 / 右侧竖排），并重新适配各窗格视野。
+     */
+    async function handleSwapScatterSide(): Promise<void> {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        if (runtime.scene.isBusy) {
+            showToast('正在整理拼图，请稍候')
+            return
+        }
+        const next: ScatterSide = scatterSide.value === 'bottom' ? 'right' : 'bottom'
+        scatterSide.value = next
+        showToast(next === 'right' ? '待拼区已移到右侧，改为竖排' : '待拼区已移到左下角，改为横排')
+        await nextTick()
+        if (active !== runtime || !runtime.scene) {
+            return
+        }
+        runtime.scene.relayoutPanes()
+        runtime.scene.arrangeScatter(scatterOrientation.value)
+        minimapGeometry.value = buildMinimapGeometry(runtime.engine.board, runtime.engine.groups, runtime.engine.frames)
+        persistNow()
+    }
+
     function handleSetReferenceOpacity(value: number): void {
         const runtime = active
         if (!runtime?.scene || complete.value || blindMode.value) {
@@ -448,6 +520,17 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
         edgeMarksVisible.value = !edgeMarksVisible.value
         runtime.scene.setEdgeMarksVisible(edgeMarksVisible.value)
+    }
+
+    /** 锁定左上拼图区域的画面：锁定后该窗格只能缩放，不能用鼠标拖动平移。 */
+    function handleToggleViewLock(): void {
+        const runtime = active
+        if (!runtime?.scene || complete.value) {
+            return
+        }
+        viewLocked.value = !viewLocked.value
+        runtime.scene.setLeftViewLocked(viewLocked.value)
+        showToast(viewLocked.value ? '已锁定左上拼图区域的画面，只能缩放' : '已解锁左上拼图区域的画面')
     }
 
     /** 旋转当前选中的拼图组：右键/工具栏按钮/R 键共用；普通与困难模式可用。 */
@@ -648,6 +731,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             adoptImage(image, record.targetCount)
             blindMode.value = record.blindMode === true
             trayIds.value = record.trays?.length ? [...record.trays] : ['tray-1']
+            scatterSide.value = record.scatterSide === 'right' ? 'right' : 'bottom'
             await launchRuntime(image, {
                 seed: record.seed,
                 cols: record.cols,
@@ -656,6 +740,8 @@ export function useJigsawGame(options: GameComposableOptions) {
                 sessionId: record.id,
                 difficulty: record.difficulty,
                 blindMode: record.blindMode === true,
+                scatterSide: record.scatterSide === 'right' ? 'right' : 'bottom',
+                scatterLayoutVersion: record.scatterLayoutVersion,
                 groups: record.groups,
                 frames: record.frames,
                 moves: record.moves,
@@ -745,11 +831,16 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleHint,
         autoResolveOverlaps,
         handleToggleAutoResolve,
+        scatterSide,
+        handleArrangeScatter,
+        handleSwapScatterSide,
         referenceOpacity,
         edgeMarksVisible,
         blindMode,
         handleSetReferenceOpacity,
         handleToggleEdgeMarks,
+        viewLocked,
+        handleToggleViewLock,
         trayIds,
         handleAddGroupTray,
         handleRemoveGroupTray,

@@ -23,6 +23,12 @@ export type Rotation = 0 | 90 | 180 | 270
 
 export type PaneId = string
 
+/** 待拼区吸附的排列方向：左下为横排宽扁网格，右侧为竖排（同一网格转置）。 */
+export type ScatterOrientation = 'horizontal' | 'vertical'
+
+/** 待拼区所在位置：左下角（默认）或右侧（与分组区域互换）。 */
+export type ScatterSide = 'bottom' | 'right'
+
 export interface PaneView {
     /** 该栏可见的世界坐标矩形 */
     viewport: Rect

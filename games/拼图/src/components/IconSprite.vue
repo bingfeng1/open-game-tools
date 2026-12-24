@@ -74,5 +74,22 @@
                     <path d="M12 3c.5 4.4 2.1 6 6.5 6.5-4.4.5-6 2.1-6.5 6.5-.5-4.4-2.1-6-6.5-6.5C9.9 9 11.5 7.4 12 3Z" />
                     <path d="M19 16c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5Z" />
                 </symbol>
+                <symbol id="i-arrange" viewBox="0 0 24 24">
+                    <rect x="3" y="4" width="7" height="7" rx="1.5" />
+                    <rect x="14" y="4" width="7" height="7" rx="1.5" />
+                    <rect x="3" y="13" width="7" height="7" rx="1.5" />
+                    <rect x="14" y="13" width="7" height="7" rx="1.5" />
+                </symbol>
+                <symbol id="i-swap" viewBox="0 0 24 24">
+                    <path d="M4 8h13" />
+                    <path d="m14 5 3 3-3 3" />
+                    <path d="M20 16H7" />
+                    <path d="m10 13-3 3 3 3" />
+                </symbol>
+                <symbol id="i-lock" viewBox="0 0 24 24">
+                    <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+                    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+                    <path d="M12 14.5v2.5" />
+                </symbol>
             </svg>
 </template>

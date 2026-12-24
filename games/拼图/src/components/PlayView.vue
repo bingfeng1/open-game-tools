@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { difficultyLabel, formatTime, hidesProgress } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
-import type { Difficulty, EngineSnapshot, MinimapGeometry, PaneId, PaneViewports, Point, SaveState } from '../jigsaw/types'
+import type { Difficulty, EngineSnapshot, MinimapGeometry, PaneId, PaneViewports, Point, SaveState, ScatterSide } from '../jigsaw/types'
 import OriginalOverlay from './OriginalOverlay.vue'
 import PuzzleMinimap from './PuzzleMinimap.vue'
 
@@ -20,6 +20,8 @@ const props = defineProps<{
     edgeMarksVisible: boolean
     blindMode: boolean
     trayIds: string[]
+    scatterSide: ScatterSide
+    viewLocked: boolean
 }>()
 const emit = defineEmits<{
     back: []
@@ -28,9 +30,12 @@ const emit = defineEmits<{
     'zoom-out': []
     'fit-all': []
     'toggle-auto-resolve': []
+    'arrange-scatter': []
+    'swap-scatter-side': []
     'rotate-selected': [direction: 1 | -1]
     'reference-opacity': [value: number]
     'toggle-edge-marks': []
+    'toggle-view-lock': []
     'add-group-tray': []
     'remove-group-tray': [trayId: string]
     'minimap-navigate': [point: Point]
@@ -45,6 +50,9 @@ const trayRowWeights = ref<number[]>([])
 const trayColWeights = ref<number[][]>([])
 const activePane = computed<PaneId>(() => props.paneViewports?.active ?? 'left')
 const workspaceColumns = computed(() => `${splitRatio.value}fr 12px ${1 - splitRatio.value}fr`)
+const workspaceRows = computed(
+    () => `minmax(0, ${leftBoardWeight.value}fr) 10px minmax(0, ${leftGroupWeight.value}fr)`,
+)
 const progressPercent = computed(() => Math.round((props.info?.progress ?? 0) * 100))
 
 function handleReferenceOpacity(event: Event): void {
@@ -331,6 +339,42 @@ defineExpose({ getCanvasHost })
                                     <span :class="{ 'is-active': activePane === 'left' }">拼图板</span>
                                     <span :class="{ 'is-active': activePane === 'right' }">待拼区</span>
                                 </div>
+                                <div class="layout-tools" role="group" aria-label="待拼区布局">
+                                    <button
+                                        class="layout-tool"
+                                        type="button"
+                                        title="把散落在待拼区里的拼图重新排整齐（不影响已拼合的组和分组区域）"
+                                        aria-label="整理散落的拼图"
+                                        @click="emit('arrange-scatter')"
+                                    >
+                                        <svg class="icon" aria-hidden="true"><use href="#i-arrange" /></svg>
+                                        <span>整理</span>
+                                    </button>
+                                    <button
+                                        class="layout-tool"
+                                        :class="{ 'is-active': scatterSide === 'right' }"
+                                        type="button"
+                                        :title="scatterSide === 'right' ? '把待拼区与分组区域互换：待拼区回到左下角（横排）' : '把待拼区与分组区域互换：待拼区移到右侧（竖排）'"
+                                        :aria-label="scatterSide === 'right' ? '把待拼区换回左下角（横排）' : '把待拼区换到右侧（竖排）'"
+                                        :aria-pressed="scatterSide === 'right'"
+                                        @click="emit('swap-scatter-side')"
+                                    >
+                                        <svg class="icon" aria-hidden="true"><use href="#i-swap" /></svg>
+                                        <span>互换位置</span>
+                                    </button>
+                                    <button
+                                        class="layout-tool"
+                                        :class="{ 'is-active': viewLocked }"
+                                        type="button"
+                                        :title="viewLocked ? '左上拼图区域已锁定：只能缩放，不能拖动画面；点击解锁' : '锁定左上拼图区域的画面：锁定后只能缩放，不能拖动平移'"
+                                        :aria-label="viewLocked ? '解锁左上拼图区域的画面' : '锁定左上拼图区域的画面'"
+                                        :aria-pressed="viewLocked"
+                                        @click="emit('toggle-view-lock')"
+                                    >
+                                        <svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg>
+                                        <span>{{ viewLocked ? '已锁定' : '锁定画面' }}</span>
+                                    </button>
+                                </div>
                                 <div class="zoom-tools" aria-label="视图控制">
                                     <button type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
                                         <svg class="icon"><use href="#i-minus" /></svg>
@@ -364,27 +408,27 @@ defineExpose({ getCanvasHost })
 
                 <div class="play-main">
                     <div class="play-stage">
-                        <div class="workspace-split" :style="{ gridTemplateColumns: workspaceColumns }">
-                            <div class="workspace-left">
-                                <div
-                                    class="workspace-pane workspace-pane--left"
-                                    :class="{ 'is-active': activePane === 'left' }"
-                                    data-puzzle-pane="left"
-                                    :style="{ flexGrow: leftBoardWeight }"
-                                ></div>
-                                <div
-                                    class="workspace-left-divider"
-                                    title="拖动调整拼图完成区与待拼区高度"
-                                    @pointerdown="beginLeftSplitDrag"
-                                ><i></i></div>
-                                <div
-                                    class="workspace-pane workspace-pane--right"
-                                    :class="{ 'is-active': activePane === 'right' }"
-                                    data-puzzle-pane="right"
-                                    :style="{ flexGrow: leftGroupWeight }"
-                                    aria-hidden="true"
-                                ></div>
-                            </div>
+                        <div
+                            class="workspace-split"
+                            :class="{ 'is-scatter-right': scatterSide === 'right' }"
+                            :style="{ gridTemplateColumns: workspaceColumns, gridTemplateRows: workspaceRows }"
+                        >
+                            <div
+                                class="workspace-pane workspace-pane--left"
+                                :class="{ 'is-active': activePane === 'left' }"
+                                data-puzzle-pane="left"
+                            ></div>
+                            <div
+                                class="workspace-left-divider"
+                                title="拖动调整拼图完成区与下方区域的高度"
+                                @pointerdown="beginLeftSplitDrag"
+                            ><i></i></div>
+                            <div
+                                class="workspace-pane workspace-pane--right"
+                                :class="{ 'is-active': activePane === 'right' }"
+                                data-puzzle-pane="right"
+                                aria-hidden="true"
+                            ></div>
                             <div
                                 class="workspace-divider"
                                 role="separator"

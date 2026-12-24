@@ -2,6 +2,8 @@ import type Konva from 'konva'
 import type { Point, Rect } from './types'
 
 const CAMERA_EDGE_MARGIN_PX = 16
+/** 允许从“适应内容”的比例继续缩小到 20%（约 5 倍），避免只剩一两块时被卡在很大的一档。 */
+const MIN_FIT_ZOOM_RATIO = 0.2
 
 /**
  * 单栏相机：控制一个或多个同变换的 Konva 视口组（拼图层与分组框标题层各有一个）。
@@ -26,17 +28,33 @@ export class PaneCamera {
         return this.nodes[0]?.scaleX() || 1
     }
 
-    fit(bounds: Rect): void {
+    /** 只计算把 bounds 完整放进本栏所需的比例，不改变相机。 */
+    fitScaleFor(bounds: Rect): number | null {
         const rect = this.viewport()
         if (rect.width <= 1 || rect.height <= 1 || bounds.width <= 0 || bounds.height <= 0) {
-            return
+            return null
         }
         const padding = this.padding()
-        const scale = Math.max(
+        return Math.max(
             0.02,
             Math.min((rect.width - padding * 2) / bounds.width, (rect.height - padding * 2) / bounds.height),
         )
-        this.minScale = scale * 0.72
+    }
+
+    /**
+     * 适应 bounds。maxScale 用来限制“最多放大到多少”：只含一两块的分组托盘/待拼区
+     * 用画框的适应比例作上限，避免继续时一两块拼图被放大到铺满整栏。
+     */
+    fit(bounds: Rect, options: { maxScale?: number } = {}): void {
+        const rect = this.viewport()
+        let scale = this.fitScaleFor(bounds)
+        if (scale === null) {
+            return
+        }
+        if (options.maxScale !== undefined && Number.isFinite(options.maxScale)) {
+            scale = Math.min(scale, Math.max(0.02, options.maxScale))
+        }
+        this.minScale = Math.max(0.02, scale * MIN_FIT_ZOOM_RATIO)
         this.maxScale = Math.max(2.6, scale * 8)
         this.setTransform(
             rect.x + (rect.width - bounds.width * scale) / 2 - bounds.x * scale,

@@ -1,11 +1,18 @@
 import { isRotation, normalizeRotation } from './rotation'
 import { newSessionId } from './session'
-import type { Difficulty, PuzzleFrame, SavedGroup } from './types'
+import type { Difficulty, PuzzleFrame, SavedGroup, ScatterSide } from './types'
 
 export interface SavedSession {
     version: 5
     blindMode: boolean
     trays: string[]
+    /** 待拼区所在位置：左下角（默认，横排）或右侧（竖排）；旧记录缺省按左下角。 */
+    scatterSide?: ScatterSide
+    /**
+     * 2 = 画框右侧已留出放置零散拼图的缓冲区。旧记录没有该字段，继续时会把旧待拼区的
+     * 拼图整体右移到新边界外（migrateLegacyScatterLayout），再写回 2。
+     */
+    scatterLayoutVersion?: number
     id: string
     difficulty: Difficulty
     image:
@@ -186,11 +193,18 @@ function normalizeSession(value: unknown): SavedSession | null {
             return null
         }
         const trays = Array.isArray(value.trays) && value.trays.length > 0 ? (value.trays as string[]) : ['tray-1']
+        if (value.scatterSide !== undefined && value.scatterSide !== 'bottom' && value.scatterSide !== 'right') {
+            return null
+        }
+        if (value.scatterLayoutVersion !== undefined && value.scatterLayoutVersion !== 2) {
+            return null
+        }
         return {
             ...value,
             groups: withDefaultRotation(value.groups as SavedGroup[]),
             blindMode: value.blindMode === true,
             trays,
+            scatterSide: value.scatterSide === 'right' ? 'right' : 'bottom',
         } as unknown as SavedSession
     }
     if (value.version === 4) {
@@ -249,6 +263,7 @@ function upgradedSession(
         difficulty,
         blindMode: false,
         trays: ['tray-1'],
+        scatterSide: 'bottom',
         image: value.image as SavedSession['image'],
         targetCount: value.targetCount as number,
         cols: value.cols as number,
