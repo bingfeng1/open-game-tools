@@ -41,6 +41,7 @@ const canvasHost = ref<HTMLDivElement | null>(null)
 const splitRatio = ref(0.5)
 const showOriginal = ref(false)
 const groupDrawing = ref(false)
+const minimapOpen = ref(false)
 const activePane = computed<PaneId>(() => props.paneViewports?.active ?? 'left')
 const activeView = computed(() => (props.paneViewports ? props.paneViewports[activePane.value] : null))
 const workspaceColumns = computed(() => `${splitRatio.value}fr 12px ${1 - splitRatio.value}fr`)
@@ -232,90 +233,111 @@ defineExpose({ getCanvasHost })
                 </header>
 
                 <div class="play-main">
-                    <div class="workspace-split" :style="{ gridTemplateColumns: workspaceColumns }">
-                        <div
-                            class="workspace-pane workspace-pane--left"
-                            :class="{ 'is-active': activePane === 'left' }"
-                            data-puzzle-pane="left"
-                        >
-                            <span class="workspace-pane-label" aria-hidden="true">拼图板</span>
+                    <div class="play-stage">
+                        <div class="workspace-split" :style="{ gridTemplateColumns: workspaceColumns }">
                             <div
-                                class="reference-control"
-                                :class="{ 'is-disabled': blindMode, 'is-off': referenceOpacity === 0 && !blindMode }"
-                                :title="blindMode ? '盲拼模式下不显示参考底图' : '调整画框内参考底图的透明度'"
-                                @mousedown.stop
-                                @pointerdown.stop
+                                class="workspace-pane workspace-pane--left"
+                                :class="{ 'is-active': activePane === 'left' }"
+                                data-puzzle-pane="left"
+                            ></div>
+                            <div
+                                class="workspace-divider"
+                                role="separator"
+                                aria-label="左右栏分隔条，拖动调整宽度"
+                                aria-orientation="vertical"
+                                title="拖动调整左右栏宽度，双击恢复对半"
+                                @pointerdown="beginDividerDrag"
+                                @dblclick="resetDivider"
                             >
-                                <svg class="icon" aria-hidden="true"><use href="#i-image" /></svg>
-                                <label for="reference-opacity">参考图</label>
-                                <input
-                                    id="reference-opacity"
-                                    type="range"
-                                    min="0"
-                                    max="100"
-                                    step="1"
-                                    :value="referenceOpacity"
-                                    :disabled="blindMode"
-                                    aria-label="参考底图透明度"
-                                    :aria-valuetext="blindMode ? '盲拼模式下不可用' : `${referenceOpacity}%`"
-                                    @input="handleReferenceOpacity"
-                                />
-                                <output for="reference-opacity">{{ blindMode ? '盲拼' : referenceOpacity === 0 ? '关闭' : `${referenceOpacity}%` }}</output>
+                                <i></i>
+                            </div>
+                            <div
+                                class="workspace-pane workspace-pane--right"
+                                :class="{ 'is-active': activePane === 'right' }"
+                                data-puzzle-pane="right"
+                                aria-hidden="true"
+                            ></div>
+                        </div>
+                        <div ref="canvasHost" class="puzzle-canvas-host"></div>
+                        <FrameDrawOverlay
+                            v-if="groupDrawing && activeView"
+                            :viewport="activeView.viewport"
+                            :screen="activeView.screen"
+                            @create="handleFrameDrawCreate"
+                            @cancel="handleFrameDrawCancel"
+                        />
+                    </div>
+                    <footer class="play-dock">
+                        <div class="play-dock-main">
+                            <div class="play-dock-controls">
+                                <div
+                                    class="reference-control"
+                                    :class="{ 'is-disabled': blindMode, 'is-off': referenceOpacity === 0 && !blindMode }"
+                                    :title="blindMode ? '盲拼模式下不显示参考底图' : '调整画框内参考底图的透明度'"
+                                >
+                                    <svg class="icon" aria-hidden="true"><use href="#i-image" /></svg>
+                                    <label for="reference-opacity">参考图</label>
+                                    <input
+                                        id="reference-opacity"
+                                        type="range"
+                                        min="0"
+                                        max="100"
+                                        step="1"
+                                        :value="referenceOpacity"
+                                        :disabled="blindMode"
+                                        aria-label="参考底图透明度"
+                                        :aria-valuetext="blindMode ? '盲拼模式下不可用' : `${referenceOpacity}%`"
+                                        @input="handleReferenceOpacity"
+                                    />
+                                    <output for="reference-opacity">{{ blindMode ? '盲拼' : referenceOpacity === 0 ? '关闭' : `${referenceOpacity}%` }}</output>
+                                </div>
+                                <div class="pane-legend" aria-hidden="true">
+                                    <span :class="{ 'is-active': activePane === 'left' }">拼图板</span>
+                                    <span :class="{ 'is-active': activePane === 'right' }">待拼区</span>
+                                </div>
+                                <button
+                                    class="dock-minimap-toggle"
+                                    :class="{ 'is-active': minimapOpen }"
+                                    type="button"
+                                    :title="minimapOpen ? '收起小地图，释放拼图区域' : '在底部展开小地图，不遮挡拼图'"
+                                    :aria-label="minimapOpen ? '收起小地图' : '展开小地图'"
+                                    :aria-expanded="minimapOpen"
+                                    aria-controls="puzzle-minimap"
+                                    :disabled="!minimapGeometry || !paneViewports"
+                                    @click="minimapOpen = !minimapOpen"
+                                >
+                                    <svg class="icon" aria-hidden="true"><use href="#i-map" /></svg>
+                                    <span>{{ minimapOpen ? '收起地图' : '小地图' }}</span>
+                                </button>
+                                <div class="zoom-tools" aria-label="视图控制">
+                                    <button type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
+                                        <svg class="icon"><use href="#i-minus" /></svg>
+                                    </button>
+                                    <button type="button" title="放大" aria-label="放大" @click="emit('zoom-in')">
+                                        <svg class="icon"><use href="#i-plus" /></svg>
+                                    </button>
+                                    <span></span>
+                                    <button type="button" title="适应当前栏" aria-label="适应当前栏" @click="emit('fit-all')">
+                                        <svg class="icon"><use href="#i-fit" /></svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="play-tip">
+                                <svg class="icon"><use href="#i-spark" /></svg>
+                                <span v-if="difficulty === 'hell'">拖动拼块 · 凸凹相合就能连上 · ←/A 逆转，→/D 顺转，↑↓/W/S 翻转 · 右键/中键双击也可翻转 · 翻回正面才完成</span>
+                                <span v-else-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就能连上 · ←/A 逆转，→/D 顺转 · 右键单击顺转/中键单击逆转 · 左键双击拆片</span>
+                                <span v-else-if="difficulty === 'normal'">拖动拼块 · 相邻且朝向一致才会吸合 · ←/A 逆转，→/D 顺转 · 右键单击顺转/中键单击逆转 · 左键双击拆片</span>
+                                <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
                             </div>
                         </div>
-                        <div
-                            class="workspace-divider"
-                            role="separator"
-                            aria-label="左右栏分隔条，拖动调整宽度"
-                            aria-orientation="vertical"
-                            title="拖动调整左右栏宽度，双击恢复对半"
-                            @pointerdown="beginDividerDrag"
-                            @dblclick="resetDivider"
-                        >
-                            <i></i>
-                        </div>
-                        <div
-                            class="workspace-pane workspace-pane--right"
-                            :class="{ 'is-active': activePane === 'right' }"
-                            data-puzzle-pane="right"
-                            aria-hidden="true"
-                        >
-                            <span class="workspace-pane-label">待拼区</span>
-                        </div>
-                    </div>
-                    <div ref="canvasHost" class="puzzle-canvas-host"></div>
-                    <PuzzleMinimap
-                        v-if="minimapGeometry && paneViewports"
-                        :geometry="minimapGeometry"
-                        :viewports="paneViewports"
-                        @navigate="emit('minimap-navigate', $event)"
-                    />
-                    <FrameDrawOverlay
-                        v-if="groupDrawing && activeView"
-                        :viewport="activeView.viewport"
-                        :screen="activeView.screen"
-                        @create="handleFrameDrawCreate"
-                        @cancel="handleFrameDrawCancel"
-                    />
-                    <div class="play-tip">
-                        <svg class="icon"><use href="#i-spark" /></svg>
-                        <span v-if="difficulty === 'hell'">拖动拼块 · 凸凹相合就能连上 · ←/A 逆转，→/D 顺转，↑↓/W/S 翻转 · 右键/中键双击也可翻转 · 翻回正面才完成</span>
-                        <span v-else-if="difficulty === 'hard'">拖动拼块 · 凸凹相合就能连上 · ←/A 逆转，→/D 顺转 · 右键单击顺转/中键单击逆转 · 左键双击拆片</span>
-                        <span v-else-if="difficulty === 'normal'">拖动拼块 · 相邻且朝向一致才会吸合 · ←/A 逆转，→/D 顺转 · 右键单击顺转/中键单击逆转 · 左键双击拆片</span>
-                        <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
-                    </div>
-                    <div class="zoom-tools" aria-label="视图控制">
-                        <button type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
-                            <svg class="icon"><use href="#i-minus" /></svg>
-                        </button>
-                        <button type="button" title="放大" aria-label="放大" @click="emit('zoom-in')">
-                            <svg class="icon"><use href="#i-plus" /></svg>
-                        </button>
-                        <span></span>
-                        <button type="button" title="适应当前栏" aria-label="适应当前栏" @click="emit('fit-all')">
-                            <svg class="icon"><use href="#i-fit" /></svg>
-                        </button>
-                    </div>
+                        <PuzzleMinimap
+                            v-if="minimapOpen && minimapGeometry && paneViewports"
+                            id="puzzle-minimap"
+                            :geometry="minimapGeometry"
+                            :viewports="paneViewports"
+                            @navigate="emit('minimap-navigate', $event)"
+                        />
+                    </footer>
                 </div>
             </section>
 

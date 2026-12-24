@@ -227,3 +227,10 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - 新值：1920×1080 最高目标 576（32×18，60×60px）；1280×720→252（21×12，61×60px）；2560×1440→1008（42×24，61×60px）；3840×2160→1500（目标 1500 实际 51×29=1479，75×75px）；更大的图按工作图 3840 或全局1500 截断。4K 工作图/1500 片的浏览器性能未实测；纯网格计算已验证。
 - `usePuzzleImage.clampTarget(value,image)` 改为 `getMaxPieces(image.width,image.height)`（此前仍硬编码 300，继续较大对局时会把目标片数截回 300）；`adoptImage` 传当前 image；设置页说明全局上限 1500。
 - 验证：纯模型网格表（上列值）；vue-tsc/build 待跑。人工验收重点：4K 上传是否保持 3840 工作图、1000/1479 片打开/拖动/自动整理是否可承受、继续大对局后返回设置页目标片数不再变 300。
+
+### 2026-12-24 增量：HUD 移出画布（底部控制栏/小地图折叠）
+
+- `PlayView.vue`：`.play-main` 内分 `.play-stage`（workspace/canvas/FrameDraw）与 `.play-dock`（参考图、pane-legend、小地图开关、zoom-tools、play-tip、可选 PuzzleMinimap）。`minimapOpen = ref(false)`；按钮 `aria-expanded`/`aria-controls`，`PuzzleMinimap` 只在 `minimapOpen && geometry && viewports` 时显示。舞台内不再有 `.workspace-pane-label` 与 reference-control。
+- `play.css`：`.play-main` 纵向 flex；新增 `.play-stage`/`.play-dock`/`.play-dock-main`/`.play-dock-controls`/`.pane-legend`/`.dock-minimap-toggle`；`play-tip`、`zoom-tools`、`minimap`、`reference-control` 全部变文档流定位，移除绝对定位；`minimap` 底栏占宽，展开时舞台 flex 自动让高。`IconSprite` 增加 `i-map`。
+- 注意：`workspace-pane-label` 样式仍保留在 CSS 但模板不再使用；`canvasHost` 仍是 `.puzzle-canvas-host`，分隔条宽度计算读它的 rect（现在高度只到 dock 上沿）。小地图默认折叠，`minimapGeometry` 仍由 composable 每次更新，打开即用最新状态。
+- 验证：vue-tsc/build 通过；浏览器自动化仍不稳定，需人工确认 1440/1024 无遮挡、开合地图时舞台高度变化和拖拽/分隔条正常。

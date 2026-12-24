@@ -58,6 +58,10 @@
                     <rect x="3" y="5" width="18" height="14" rx="2.5" stroke-dasharray="3 2.5" />
                     <path d="M12 9v6M9 12h6" />
                 </symbol>
+                <symbol id="i-map" viewBox="0 0 24 24">
+                    <path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2Z" />
+                    <path d="M9 4v14M15 6v14" />
+                </symbol>
                 <symbol id="i-edge" viewBox="0 0 24 24">
                     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
                 </symbol>

@@ -234,3 +234,12 @@
 - 上传异常有中文提示；EXIF 方向、透明图、GIF 首帧正确。
 - Ctrl+V 粘贴截图：首页按 Ctrl+V 选择一张剪贴板图片后进入设置页并显示标题“剪贴板截图”；在设置页按 Ctrl+V 可换成新的截图/图片；粘贴纯文字或非图片不拦截、不替换；拼图进行中、加载中或浮层打开时不触发替换。
 - 除 Konva 外无新运行时依赖；原「恶魔轮盘」和用户未提交的 `.opencode.json` / `opencode.jsonc` 不受影响。
+
+### 2026-12-24 调整：HUD 移出拼图画布，底部控制栏与小地图折叠
+
+- 用户反馈：小地图、底部提示词等绝对定位浮层会盖住拼图/画框；提示词会盖住拼图完成区域。目标是不再有常驻 HUD 遮挡主体画布。
+- 结构：`play-main` 改为纵向 flex，内部新增 `play-stage`（相对定位、flex:1、overflow hidden）承载 `workspace-split`、`puzzle-canvas-host`、`FrameDrawOverlay`；新增 `play-dock` 底栏承载所有 HUD。`canvasHost` ref 仍在 `.puzzle-canvas-host`，Stage/相机/分隔条按舞台新尺寸工作，ResizeObserver 会在底栏展开收起导致舞台高度变化时重新适配。
+- 底栏内容：参考图透明度滑块、当前激活栏图例（拼图板/待拼区，取代舞台上的 `.workspace-pane-label`）、小地图开关、缩放工具、底部操作提示。全部为正常文档流，不再 absolute 覆盖舞台。
+- 小地图：`PlayView.minimapOpen` 默认 false；点底栏“小地图”才挂载 `PuzzleMinimap`，展开时它在底栏右侧占 190px（≤900px 为160px）并把舞台高度让出，不是浮层；再次点“收起地图”卸载。按钮有 `aria-expanded`/`aria-controls`，无几何数据时禁用。
+- 样式：`.play-tip`/`.zoom-tools`/`.minimap`/`.reference-control` 去掉 absolute/固定 right/bottom；`.play-tip` 变为静态文本行，`.zoom-tools` 在底栏内，`.minimap` 成为底栏 flex 项。舞台内只剩画布、拼图、分组框绘制层和分隔条/激活栏样式，不再有参考图/提示词/地图/缩放控件覆盖拼图。
+- 验收：1440×900 与 1024×768 下拼图完成区域和右栏拼块不被底栏外任何浮层遮挡；小地图默认不可见，点开后在底栏内出现且画布高度相应减小，收起恢复；参考图滑块、激活栏图例、缩放按钮和操作提示都在底栏，点击滑块/地图不触发画布拖动；分隔条仍可拖动；画布尺寸变化后相机/拼图仍可操作。

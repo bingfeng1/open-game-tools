@@ -224,6 +224,8 @@
 
 .play-main {
     position: relative;
+    display: flex;
+    flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
@@ -234,6 +236,43 @@
         radial-gradient(ellipse at 93% 93%, rgba(112, 77, 39, 0.16) 0%, transparent 44%),
         repeating-linear-gradient(92deg, rgba(88, 63, 36, 0.035) 0, rgba(88, 63, 36, 0.035) 1px, transparent 1px, transparent 7px),
         repeating-linear-gradient(3deg, rgba(255, 250, 240, 0.11) 0, rgba(255, 250, 240, 0.11) 1px, transparent 1px, transparent 6px);
+}
+
+.play-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.play-dock {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 14px;
+    padding: 9px 20px 11px;
+    border-top: 1px solid rgba(125, 91, 53, 0.16);
+    background: rgba(250, 247, 239, 0.94);
+    box-shadow: 0 -5px 18px rgba(89, 60, 29, 0.06);
+    backdrop-filter: blur(12px);
+}
+
+.play-dock-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 7px;
+    min-width: 0;
+}
+
+.play-dock-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
 }
 
 .puzzle-canvas-host {
@@ -253,36 +292,30 @@
 }
 
 .play-tip {
-    position: absolute;
-    bottom: 18px;
-    left: 20px;
     display: flex;
-    align-items: center;
-    gap: 8px;
-    max-width: calc(100% - 230px);
-    padding: 8px 13px;
-    border: 1px solid rgba(125, 91, 53, 0.15);
-    border-radius: 999px;
+    align-items: flex-start;
+    gap: 7px;
+    min-width: 0;
     color: #746656;
-    background: rgba(250, 245, 236, 0.78);
-    box-shadow: 0 4px 16px rgba(89, 60, 29, 0.07);
-    backdrop-filter: blur(8px);
     font-size: 10.5px;
-    line-height: 1.4;
-    pointer-events: none;
+    line-height: 1.45;
+}
+
+.play-tip > span {
+    min-width: 0;
 }
 
 .play-tip .icon {
+    flex: 0 0 auto;
     width: 14px;
     height: 14px;
+    margin-top: 1px;
     color: var(--accent);
 }
 
 .zoom-tools {
-    position: absolute;
-    right: 20px;
-    bottom: 18px;
     display: flex;
+    flex: 0 0 auto;
     align-items: center;
     gap: 3px;
     padding: 4px;
@@ -290,7 +323,6 @@
     border-radius: 13px;
     background: rgba(250, 245, 236, 0.88);
     box-shadow: 0 6px 18px rgba(89, 60, 29, 0.1);
-    backdrop-filter: blur(8px);
 }
 
 .zoom-tools button {
@@ -337,10 +369,7 @@
 }
 
 .minimap {
-    position: absolute;
-    right: 20px;
-    bottom: 72px;
-    z-index: 2;
+    flex: 0 0 190px;
     width: 190px;
     padding: 9px 10px 10px;
     border: 1px solid rgba(125, 91, 53, 0.18);
@@ -590,11 +619,8 @@
 }
 
 .reference-control {
-    position: absolute;
-    top: 13px;
-    left: 88px;
-    z-index: 3;
     display: inline-flex;
+    flex: 0 0 auto;
     align-items: center;
     gap: 6px;
     height: 26px;
@@ -607,7 +633,6 @@
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.04em;
-    pointer-events: auto;
     user-select: none;
 }
 
@@ -656,4 +681,84 @@
 .tool-button:disabled {
     opacity: 0.38;
     cursor: not-allowed;
+}
+
+.pane-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid rgba(125, 91, 53, 0.14);
+    border-radius: 999px;
+    background: rgba(255, 251, 243, 0.62);
+}
+
+.pane-legend span {
+    padding: 3px 9px;
+    border-radius: 999px;
+    color: #8b7c69;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+}
+
+.pane-legend span.is-active {
+    color: #405644;
+    background: rgba(223, 235, 218, 0.9);
+}
+
+.dock-minimap-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    padding: 6px 10px;
+    border: 1px solid rgba(125, 91, 53, 0.17);
+    border-radius: 999px;
+    color: #6c5d4c;
+    background: rgba(255, 251, 243, 0.76);
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+}
+
+.dock-minimap-toggle .icon {
+    width: 14px;
+    height: 14px;
+}
+
+.dock-minimap-toggle:hover {
+    border-color: rgba(166, 90, 45, 0.4);
+    color: var(--accent-dark);
+    background: #fffaf3;
+}
+
+.dock-minimap-toggle.is-active {
+    border-color: rgba(77, 103, 84, 0.38);
+    color: #405644;
+    background: rgba(232, 242, 228, 0.9);
+}
+
+.dock-minimap-toggle:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+@media (max-width: 900px) {
+    .play-dock {
+        gap: 8px;
+        padding-right: 12px;
+        padding-left: 12px;
+    }
+
+    .minimap {
+        flex-basis: 160px;
+        width: 160px;
+    }
+
+    .dock-minimap-toggle {
+        margin-left: 0;
+    }
 }
