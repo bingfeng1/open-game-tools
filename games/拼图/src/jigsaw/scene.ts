@@ -673,6 +673,18 @@ export class PuzzleScene {
         this.callbacks.onViewportChange({ panes, active: this.activePane })
     }
 
+    /** 全部拼合正确时，只有整组位于左上完成区才算真正完成；托盘里拼好不结算。 */
+    isCompletionInBoard(): boolean {
+        if (this.destroyed || this.engine.groups.length !== 1) {
+            return false
+        }
+        const group = this.engine.groups[0]
+        if (!group || !this.engine.snapshot().complete) {
+            return false
+        }
+        return this.getPaneForGroup(group) === 'left'
+    }
+
     /** 根据引擎里的分组框重建边框与标题栏（创建、删除、改名或移出重叠后调用）。 */
     syncFrames(): void {
         if (this.destroyed) {
@@ -1327,13 +1339,6 @@ export class PuzzleScene {
         this.dragLayer.batchDraw()
 
         this.engine.registerMove()
-        if (targetIsTray) {
-            // 下方托盘与右侧一样只整理/暂存，不触发拼块吸附。
-            this.engine.applyDrop(groupId, dragX, dragY, null)
-            this.settleWithoutSnap(groupId, node)
-            this.afterMove([groupId], 'drop')
-            return
-        }
         const tolerance = this.snapToleranceWorld(targetPane)
         const allowedAnchors = new Set(
             this.engine.groups

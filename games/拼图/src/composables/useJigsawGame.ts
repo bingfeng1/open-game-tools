@@ -309,7 +309,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
 
         loadTimer(launch.timer?.elapsedMs ?? 0, launch.timer?.started ?? false)
-        if (engine.snapshot().complete) {
+        if (engine.snapshot().complete && runtime.scene.isCompletionInBoard()) {
             finishGame(engine.snapshot())
         }
     }
@@ -326,7 +326,7 @@ export function useJigsawGame(options: GameComposableOptions) {
         const snapshot = runtime.engine.snapshot()
         gameInfo.value = snapshot
         minimapGeometry.value = buildMinimapGeometry(runtime.engine.board, runtime.engine.groups, runtime.engine.frames)
-        if (snapshot.complete) {
+        if (snapshot.complete && runtime.scene?.isCompletionInBoard()) {
             finishGame(snapshot)
             return
         }

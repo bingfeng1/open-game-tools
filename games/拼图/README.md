@@ -255,3 +255,9 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - PlayView：`.workspace-left`（board pane + `.workspace-left-divider` + `.group-area`）；`group-area-head` + `group-tray-grid`；`trayRows` 列数 ceil(sqrt(n))≤3、最后行 flex 拉满；`trayRowWeights/trayColWeights`、`leftBoardWeight/leftGroupWeight` 本地 ref，窗口 pointermove 拖分隔条；每个托盘 `.group-tray-head` 编号/删除按钮 + `.group-tray-view.workspace-pane[data-puzzle-pane]`；`activeView` 改读 `paneViewports.panes[activePane]`；托盘激活时“新建分组”禁用。CSS 新增 workspace-left/divider/group-area/add/tray/grid/splitter/tray-view active 样式。
 - 限制：托盘最多9个；重命名/排序未做；分隔条与权重不持久化（托盘数量/归属持久化）；托盘与 right 共享世界坐标但通过 trayId 专属显示，计划/框选等注意只用窗格归属；小地图显示所有窗格视口。
 - 验证：vue-tsc/build 通过；纯模型 trayId restore/serialize/detach 通过；浏览器自动化仍挂起，未 UI 实测，需按验收项人工检查（+增删、grid 1/2/3、拖分隔、独立相机缩放/平移、拖入/拖回、无吸附、刷新恢复、命名分组框 disabled 于托盘）。
+
+### 2026-12-24 调整：分组托盘允许拼接，完成限定在完成区
+
+- `scene.handleGroupDrop`：移除 targetIsTray 的无吸附分支；所有目标窗格调用 `planSnap`，allowedAnchors 仍按同窗格过滤；`planFrameSnap` 仅 target left。托盘内按难度规则吸附/合并，组 trayId 保持目标托盘。
+- 完成：新增 `scene.isCompletionInBoard()`（engine.snapshot.complete 且 getPaneForGroup(group)==='left'）；`handleSceneAction`/`launchRuntime` 用它 gate `finishGame`；托盘里拼完整只保存不结算。
+- 验证：vue-tsc/build 通过；浏览器自动化未完成，需人工验收托盘吸附合并、组跨窗格拖放、完成区结算门控。

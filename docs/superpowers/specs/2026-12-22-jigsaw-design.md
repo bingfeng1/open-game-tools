@@ -268,3 +268,10 @@
 - 拖放：目标托盘不触发 `planSnap`/`planFrameSnap`；进入托盘 `group.trayId=targetPane`，拖回 left/right 清空 trayId。left/right 继续沿用 X 边界夹紧与世界吸附；`planSnap` 增加可选 allowedAnchorGroupIds，由场景只传同窗格的其它组，防止托盘组和左右组互相误吸。
 - UI：PlayView 左侧 `.workspace-left` 竖向 flex（board pane + `.workspace-left-divider` + `.group-area`）；`group-area-head` 显示“分组区域”与“添加区域”；每个托盘有 `.group-tray-head`（编号/×删除按钮，表格外不遮画布）与 `.group-tray-view.workspace-pane[data-puzzle-pane]`。行列由 `trayRows` 计算并用 flexGrow 权重排布，±8px splitter 捕获 pointermove 调整；左侧上下也按权重拖拽。隐藏“新建分组”在托盘激活时禁用（命名分组框只管理 left/right 的组）；引擎 `memberGroupIdsInRect`/`frameContainsGroup` 跳过 trayId 组。
 - 验证：vue-tsc/build 通过；纯模型验证 trayId restore/serialize/detach（双片组拆片继承）、无托盘旧组默认；浏览器自动化仍不稳定，未完成截图/拖放实测。人工验收：默认1个托盘；+1/2/3/4/5/9 的 1×1、2×2、3×3 与末行拉满；拖上下/行列分隔；各托盘空白拖动平移/滚轮缩放/缩放按钮；从右侧拖入托盘、拖回 right/left；托盘无吸附；×删除退回待拼；刷新恢复数量与归属；小地图全视口；命名分组框只在 left/right 正常。
+
+### 2026-12-24 调整：分组托盘也可拼接，完成必须在完成区
+
+- 用户确认：分组托盘允许拼接，规则与当前难度一致；最终必须位于左上“拼图完成区域”才结算。
+- 拖放：删除 `handleGroupDrop` 里 targetIsTray 的 early-return；所有窗格都用 `planSnap(...allowedAnchors)`，allowed 仍只包含同一窗格的其它组。托盘内因此按难度正常吸合/合并；画框吸附仍仅 `targetPane === 'left'`。组的 trayId 在落点先按目标设置，合并时沿用被拖动组。
+- 完成判定：`scene.isCompletionInBoard()` 要求 `engine.snapshot().complete`（单组、rotation=0、flipped=false、x/y 相同）且该组 `getPaneForGroup(group)==='left'`。`useJigsawGame.handleSceneAction` 和 `launchRuntime` 恢复后都用它门控 `finishGame`；托盘/右侧里拼成整图不结算、不弹完成层，只照常保存。进度仍按组数统计。
+- 验证：vue-tsc/build 通过；浏览器自动化未完成，人工确认托盘内吸附/合并、整组拖回完成区、托盘内拼完整不结算、进入完成区后正确结算。
