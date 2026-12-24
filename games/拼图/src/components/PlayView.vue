@@ -2,8 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { difficultyLabel, formatTime, hidesProgress } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
-import type { Difficulty, EngineSnapshot, MinimapGeometry, PaneId, PaneViewports, Point, Rect, SaveState } from '../jigsaw/types'
-import FrameDrawOverlay from './FrameDrawOverlay.vue'
+import type { Difficulty, EngineSnapshot, MinimapGeometry, PaneId, PaneViewports, Point, SaveState } from '../jigsaw/types'
 import OriginalOverlay from './OriginalOverlay.vue'
 import PuzzleMinimap from './PuzzleMinimap.vue'
 
@@ -29,7 +28,6 @@ const emit = defineEmits<{
     'zoom-in': []
     'zoom-out': []
     'fit-all': []
-    'spread-overlaps': []
     'toggle-auto-resolve': []
     'rotate-selected': [direction: 1 | -1]
     'reference-opacity': [value: number]
@@ -37,20 +35,16 @@ const emit = defineEmits<{
     'add-group-tray': []
     'remove-group-tray': [trayId: string]
     'minimap-navigate': [point: Point]
-    'create-frame': [rect: Rect]
 }>()
 
 const canvasHost = ref<HTMLDivElement | null>(null)
 const splitRatio = ref(0.5)
 const showOriginal = ref(false)
-const groupDrawing = ref(false)
 const leftBoardWeight = ref(1.6)
 const leftGroupWeight = ref(1)
 const trayRowWeights = ref<number[]>([])
 const trayColWeights = ref<number[][]>([])
 const activePane = computed<PaneId>(() => props.paneViewports?.active ?? 'left')
-const activeView = computed(() => (props.paneViewports ? props.paneViewports.panes[activePane.value] ?? null : null))
-const canCreateFrame = computed(() => activePane.value === 'left' || activePane.value === 'right')
 const workspaceColumns = computed(() => `${splitRatio.value}fr 12px ${1 - splitRatio.value}fr`)
 const progressPercent = computed(() => Math.round((props.info?.progress ?? 0) * 100))
 
@@ -189,19 +183,6 @@ function getCanvasHost(): HTMLDivElement | null {
     return canvasHost.value
 }
 
-function toggleGroupDrawing(): void {
-    groupDrawing.value = !groupDrawing.value
-}
-
-function handleFrameDrawCreate(rect: Rect): void {
-    groupDrawing.value = false
-    emit('create-frame', rect)
-}
-
-function handleFrameDrawCancel(): void {
-    groupDrawing.value = false
-}
-
 function beginDividerDrag(event: PointerEvent): void {
     if (event.button !== 0) {
         return
@@ -295,16 +276,6 @@ defineExpose({ getCanvasHost })
                             <span>边角标记</span>
                         </button>
                         <button
-                            class="tool-button tool-button--spread"
-                            type="button"
-                            title="把重叠压住的拼图移到空位"
-                            aria-label="移出重叠"
-                            @click="emit('spread-overlaps')"
-                        >
-                            <svg class="icon"><use href="#i-unstack" /></svg>
-                            <span>移出重叠</span>
-                        </button>
-                        <button
                             class="tool-button tool-button--auto"
                             :class="{ 'is-active': autoResolveOverlaps }"
                             type="button"
@@ -326,19 +297,6 @@ defineExpose({ getCanvasHost })
                         >
                             <svg class="icon"><use href="#i-rotate" /></svg>
                             <span>旋转</span>
-                        </button>
-                        <button
-                            class="tool-button tool-button--frame"
-                            :class="{ 'is-active': groupDrawing }"
-                            type="button"
-                            :title="groupDrawing ? '取消框选分组（Esc）' : '框选拼图创建命名分组；拖动分组标题栏可整组移动'"
-                            :aria-label="groupDrawing ? '取消新建分组' : '新建分组'"
-                            :aria-pressed="groupDrawing"
-                            :disabled="!paneViewports || !canCreateFrame"
-                            @click="toggleGroupDrawing"
-                        >
-                            <svg class="icon"><use href="#i-group" /></svg>
-                            <span>{{ groupDrawing ? '取消分组' : '新建分组' }}</span>
                         </button>
                         <button class="tool-button" type="button" :title="blindMode ? '盲拼模式下不能查看原图' : '查看完整原图'" :aria-label="blindMode ? '盲拼模式下不能查看原图' : '查看完整原图'" :disabled="blindMode" @click="showOriginal = true">
                             <svg class="icon"><use href="#i-eye" /></svg>
@@ -499,13 +457,6 @@ defineExpose({ getCanvasHost })
                             </section>
                         </div>
                         <div ref="canvasHost" class="puzzle-canvas-host"></div>
-                        <FrameDrawOverlay
-                            v-if="groupDrawing && activeView"
-                            :viewport="activeView.viewport"
-                            :screen="activeView.screen"
-                            @create="handleFrameDrawCreate"
-                            @cancel="handleFrameDrawCancel"
-                        />
                     </div>
                 </div>
             </section>

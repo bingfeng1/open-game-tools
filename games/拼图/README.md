@@ -272,3 +272,9 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 
 - `scatter.ts`: `TARGET_LAYOUT_ASPECT` 移除，`TARGET_TRAY_ASPECT=2.3`；`rightSideSlots` 的行数候选由整体桌面 fit 改为散落块自身宽高比与 2.3 的对数误差最小。槽位/间距/坐标起点/boundary/seed 不变。新局初始网格更宽扁、左下 fit 后拼块更大；旧存档不重新散落。
 - 验证：纯模型抽样 6/16/32/48/96/300/1000 片宽高比约 1.52/1.71/2.00/1.81/2.68/2.09/2.29；vue-tsc/build 通过；浏览器自动化未完成，需人工看一下左下初始大小。
+
+### 2026-12-24 调整：移除无用按钮，自动整理默认开启
+
+- PlayView 移除“移出重叠”“新建分组”按钮及 FrameDrawOverlay/框选状态/events；App/composable 移除 handleSpreadOverlaps、handleCreateFrame 导出/绑定。引擎与 Scene 的旧分组框渲染及标题交互保留（无新建入口）；FrameDrawOverlay.vue 文件保留。
+- `autoResolveOverlaps = ref(true)`；新场景启动自动调用 enableAutoResolveOverlaps，按钮可手动关闭。
+- 验证：vue-tsc/build 通过；浏览器自动化未完成，需人工确认按钮布局与自动整理初始状态。

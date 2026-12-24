@@ -10,7 +10,7 @@ import { newSeed } from '../jigsaw/random'
 import { MAX_SAVED_SESSIONS, newSessionId } from '../jigsaw/session'
 import { PuzzleScene, type SceneAction } from '../jigsaw/scene'
 import type { SavedSession } from '../jigsaw/storage'
-import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, PaneViewports, Point, PuzzleFrame, Rect, SavedGroup } from '../jigsaw/types'
+import type { CompletionResult, Difficulty, EngineSnapshot, MinimapGeometry, PaneViewports, Point, PuzzleFrame, SavedGroup } from '../jigsaw/types'
 import { useFeedback } from './useFeedback'
 import { useGameTimer } from './useGameTimer'
 import { usePuzzleImage } from './usePuzzleImage'
@@ -63,7 +63,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const completion = ref<CompletionResult | null>(null)
     const minimapGeometry = shallowRef<MinimapGeometry | null>(null)
     const paneViewports = shallowRef<PaneViewports | null>(null)
-    const autoResolveOverlaps = ref(false)
+    const autoResolveOverlaps = ref(true)
     const referenceOpacity = ref(38)
     const edgeMarksVisible = ref(false)
     const blindMode = ref(false)
@@ -385,22 +385,6 @@ export function useJigsawGame(options: GameComposableOptions) {
         active?.scene?.fitActivePane()
     }
 
-    function handleSpreadOverlaps(): void {
-        const runtime = active
-        if (!runtime?.scene || complete.value) {
-            return
-        }
-        const moved = runtime.scene.spreadOverlaps()
-        if (moved === null) {
-            return
-        }
-        if (moved === 0) {
-            showToast('没有重叠的拼图')
-            return
-        }
-        showToast(`已将 ${moved} 组重叠的拼图移到空位`)
-    }
-
     /** 分组标题栏里的独立按钮：只在当前分组框的成员之间移出重叠。 */
     function handleFrameSpread(frameId: number): void {
         const runtime = active
@@ -525,22 +509,6 @@ export function useJigsawGame(options: GameComposableOptions) {
         }
         trayIds.value = trayIds.value.filter((id) => id !== trayId)
         void syncTrayLayout()
-    }
-
-    function handleCreateFrame(rect: Rect): void {
-        const runtime = active
-        if (!runtime?.scene || complete.value) {
-            return
-        }
-        const frame = runtime.engine.createFrameFromRect(rect)
-        if (!frame) {
-            showToast('框选范围内没有拼图')
-            return
-        }
-        runtime.scene.syncFrames()
-        minimapGeometry.value = buildMinimapGeometry(runtime.engine.board, runtime.engine.groups, runtime.engine.frames)
-        persistNow()
-        showToast(`已创建「${frame.name}」，拖动标题栏可整组移动`)
     }
 
     function confirmFrameRename(name: string): void {
@@ -807,7 +775,6 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleReplay,
         handleFinishToNewImage,
         handleHint,
-        handleSpreadOverlaps,
         autoResolveOverlaps,
         handleToggleAutoResolve,
         referenceOpacity,
@@ -818,7 +785,6 @@ export function useJigsawGame(options: GameComposableOptions) {
         trayIds,
         handleAddGroupTray,
         handleRemoveGroupTray,
-        handleCreateFrame,
         handleRotateSelected,
         canRotateSelected,
         handleFlipSelected,

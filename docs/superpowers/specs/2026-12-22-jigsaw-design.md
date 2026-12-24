@@ -288,3 +288,10 @@
 - 用户反馈左下仍按之前排列方式，初始拼图显小/排成竖长条。根因：`scatter.ts` 的 `rightSideSlots` 优化的是“画框+散落区整体桌面 1.6:1”，散落块自身常为 0.7–1.05:1；现在左下“待拼区”约宽扁 2.2–2.6:1，相机 fit 被高度限制、横向大量留白。
 - 改为 `TARGET_TRAY_ASPECT = 2.3`，按散落块自身 `columns*slotW / rows*slotH` 与目标宽扁比例的对数误差选行数；槽位尺寸、gap、画框与待拼区相对位置、boundary 和同一 seed 确定性不变（新局布局会与旧版不同；旧存档位置不变）。抽样新宽高比：6 片 1.52、16片1.71、32片2.00、48片1.81、96片2.68、300片2.09、4K 1000片2.29（此前多为0.7–1.05）。
 - 验收：新开各片数（6/16/32/48/96/300/1000）拼图在左下待拼区初始视图中尽量撑满宽度并明显变大、排列为宽扁网格；重新打散同样使用新比例且 seed 确定；旧存档布局与位置不改。
+
+### 2026-12-24 调整：精简顶栏按钮，自动整理默认开启
+
+- 用户反馈：“移除重叠”按钮没作用，“新建分组”没用，“自动整理”应默认开启。
+- 顶栏删除“移出重叠”和“新建分组”按钮；PlayView 删除对应 emits、groupDrawing/activeView/canCreateFrame、框选处理与 FrameDrawOverlay 挂载；App 删除 `spread-overlaps`/`create-frame` 绑定与对应 composable 导出；`handleSpreadOverlaps`/`handleCreateFrame` 函数移除。引擎/场景中的旧分组框数据和渲染、分组标题栏的拖动/改名/删除/去重叠仍保留，仅不再提供新建入口；`FrameDrawOverlay.vue` 文件保留未使用；旧存档的命名分组框仍渲染并可管理。
+- `useJigsawGame.autoResolveOverlaps` 默认值从 false 改为 true；场景启动时照旧 `if (autoResolveOverlaps.value) enableAutoResolveOverlaps()`，因此新局默认开启，按钮可手动关闭。顶栏“自动整理”保持开关作用与 aria-pressed。
+- 验证：vue-tsc/build 通过；浏览器自动化未完成，人工确认顶栏只剩提示/自动整理/旋转/原图/重新打散等，自动整理初始高亮并生效、可关闭，旧存档分组框仍显示。

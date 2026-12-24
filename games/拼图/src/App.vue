@@ -41,7 +41,6 @@ const {
     handleReplay,
     handleFinishToNewImage,
     handleHint,
-    handleSpreadOverlaps,
     autoResolveOverlaps,
     handleToggleAutoResolve,
     referenceOpacity,
@@ -49,7 +48,6 @@ const {
     blindMode,
     handleSetReferenceOpacity,
     handleToggleEdgeMarks,
-    handleCreateFrame,
     handleRotateSelected,
     canRotateSelected,
     handleFlipSelected,
@@ -191,7 +189,6 @@ onBeforeUnmount(() => {
             :save-state="saveState"
             @back="handleBackToSetup"
             @hint="handleHint"
-            @spread-overlaps="handleSpreadOverlaps"
             @toggle-auto-resolve="handleToggleAutoResolve"
             @rotate-selected="handleRotateSelected"
             @reference-opacity="handleSetReferenceOpacity"
@@ -199,7 +196,6 @@ onBeforeUnmount(() => {
             @add-group-tray="handleAddGroupTray"
             @remove-group-tray="handleRemoveGroupTray"
             @minimap-navigate="handleMinimapNavigate"
-            @create-frame="handleCreateFrame"
             @reshuffle="handleReshuffle"
             @zoom-in="zoomIn"
             @zoom-out="zoomOut"
