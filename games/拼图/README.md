@@ -246,3 +246,12 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - `PlayView` header 直接 grid：`.play-bar-main`（第1行）、`.play-hud`（第2行）占列1；`PuzzleMinimap`（无 toggle、无 minimapOpen）占列2并 `grid-row:1 / span 2`，有 `minimapGeometry && paneViewports` 时始终显示。删除 `.hud-minimap-toggle` 与 minimapOpen。`.play-hud` 只剩控制项+提示；`.zoom-tools margin-left:auto` 让缩放靠右。
 - `.play-bar` `display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto; column-gap:20px; row-gap:0`; 新增 `.play-bar-main` 样式；`.play-bar > .minimap` 跨两行居中靠右。响应式 ≤1210：`.play-bar-main {flex-wrap:wrap; row-gap:6px}`，`.play-bar > .minimap {width:170px}`；≤900 `.minimap` width160。
 - 验证：vue-tsc/build 通过；浏览器自动化仍挂起未截图，人工验证 1440/1024 顶栏小地图跨行、无重叠、提示/参考图/缩放/栏图例在第二行、画布全高。
+
+### 2026-12-24 增量：左侧上下分区与多分组托盘
+
+- 类型：`PaneId=string`；`PaneViewports={panes:Record<PaneId,PaneView>,active:PaneId}`；`PuzzleGroup.trayId?`、`SavedGroup.trayId?`、`SavedSession.trays`（storage v5 可选、默认 `['tray-1']`）。`useJigsawGame` 增加 `trayIds`、`handleAddGroupTray`、`handleRemoveGroupTray`、`syncTrayLayout`（nextTick→scene.refreshPaneLayout→persistNow）；新局重置、继续恢复、删除托盘清 trayId 退回 right。
+- 场景：移除 `PANE_IDS`；`panes/paneRects/paneElements` 动态；`measurePaneRects` 从 DOM `[data-puzzle-pane]` 取真实 rect；`buildPane` 抽出；构造时 `paneIds` 发现、非 left/right 空托盘复制右侧相机；`refreshPaneLayout` 处理增删、重绑 ResizeObserver、sync；`getPaneForGroup` 优先 group.trayId；`fitAll/emitViewportChange/syncGroupPane/paneAtStagePoint/centerOnWorld/resizeStage` 动态；新增 `nearestPaneAtStagePoint`；小地图遍历 `panes`。
+- 拖放：托盘不 planSnap/frameSnap；`group.trayId=targetPane`（托盘）或 `undefined`（left/right）；`planSnap` 增加 allowedAnchorGroupIds，scene 只允许同窗格锚点；下方托盘只暂存不吸附。`engine.memberGroupIdsInRect/frameContainsGroup` 跳过 trayId（命名分组框只在 left/right 管理）。
+- PlayView：`.workspace-left`（board pane + `.workspace-left-divider` + `.group-area`）；`group-area-head` + `group-tray-grid`；`trayRows` 列数 ceil(sqrt(n))≤3、最后行 flex 拉满；`trayRowWeights/trayColWeights`、`leftBoardWeight/leftGroupWeight` 本地 ref，窗口 pointermove 拖分隔条；每个托盘 `.group-tray-head` 编号/删除按钮 + `.group-tray-view.workspace-pane[data-puzzle-pane]`；`activeView` 改读 `paneViewports.panes[activePane]`；托盘激活时“新建分组”禁用。CSS 新增 workspace-left/divider/group-area/add/tray/grid/splitter/tray-view active 样式。
+- 限制：托盘最多9个；重命名/排序未做；分隔条与权重不持久化（托盘数量/归属持久化）；托盘与 right 共享世界坐标但通过 trayId 专属显示，计划/框选等注意只用窗格归属；小地图显示所有窗格视口。
+- 验证：vue-tsc/build 通过；纯模型 trayId restore/serialize/detach 通过；浏览器自动化仍挂起，未 UI 实测，需按验收项人工检查（+增删、grid 1/2/3、拖分隔、独立相机缩放/平移、拖入/拖回、无吸附、刷新恢复、命名分组框 disabled 于托盘）。

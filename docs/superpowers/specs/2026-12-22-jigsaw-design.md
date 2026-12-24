@@ -258,3 +258,13 @@
 - 删除 `minimapOpen`、折叠按钮和 `.hud-minimap-toggle` 样式；`PuzzleMinimap` 离开 HUD 内容，常驻在 header。没有底部栏，也没有小地图悬浮层；舞台高度=剩余全部高度。
 - 响应式（≤1210px）：`.play-bar-main` 允许换行、列间距缩小，小地图宽 170px（≤900 规则仍提供 160px）；顶部两行和地图依然不覆盖画布。
 - 验收：刷新后小地图直接出现在顶栏右侧并跨两类内容的高度；不需要点击；提示/参考图/栏图例/缩放仍在顶栏第二行左侧；舞台内没有 HUD 遮挡；1280/1440 下顶栏三段与小地图不挤爆，1024 下允许第一行内部换行。
+
+### 2026-12-24 增量：左侧上下分区与多分组托盘
+
+- 用户确认：左栏再分上下，上方是拼图完成区；下方是“分组区域”，内含多个**独立托盘**（像右侧待拼区，非命名分组框）。默认一个，+添加，最多9个（3×3）；自动按 ceil(sqrt(n)) 列排布，行内等分、最后一行不满也拉满整行；行列分隔条与上下分区线都可拖调整；每个托盘独立相机，可各自平移/滚轮缩放/作为激活栏；所有托盘只整理/暂存、**不触发拼图吸附**；只做加/删和拖大小，不做重命名/排序。
+- 数据与持久化：`PuzzleGroup.trayId?: string`、`SavedGroup.trayId?: string`；`SavedSession.trays?: string[]`（v5 扩展，旧记录默认 `['tray-1']`）。新局重置 `trayIds=['tray-1']`；继续时从存档读取；添加/删除/拖放后写入。删除托盘把其中拼图 `trayId` 清空退回右侧待拼区，最后一个不可删。左右/上下分隔线的拖拽比例和托盘行列权重仅当前会话，刷新后恢复均分（托盘数量与归属持久化）。
+- 动态窗格：`PaneId = string`；`PaneViewports = { panes: Record<string, PaneView>, active: string }`。`PlayView` 的 `[data-puzzle-pane]` DOM（left、tray-1…、right）是真实来源；`scene.measurePaneRects` 查询全部窗格，`PANE_IDS` 移除，改为 `paneIds` 动态列表；`buildPane` 抽出，`refreshPaneLayout()` 在添加/删除托盘后建/毁相机、重绑 ResizeObserver、移动组视图并重新输出 viewports。新托盘/空托盘相机复制右侧相机变换。
+- 场景：`getPaneForGroup` 先看 `group.trayId` 对应现存窗格，否则沿用世界 X 边界；`getPaneContentBounds/fitAll/emitViewportChange/syncGroupPane/paneAtStagePoint/centerOnWorld/resizeStage` 全部动态遍历窗格；`nearestPaneAtStagePoint` 让分隔条/表头落点也有目标。小地图改为遍历 `viewports.panes` 绘制所有窗格视口并高亮 active。
+- 拖放：目标托盘不触发 `planSnap`/`planFrameSnap`；进入托盘 `group.trayId=targetPane`，拖回 left/right 清空 trayId。left/right 继续沿用 X 边界夹紧与世界吸附；`planSnap` 增加可选 allowedAnchorGroupIds，由场景只传同窗格的其它组，防止托盘组和左右组互相误吸。
+- UI：PlayView 左侧 `.workspace-left` 竖向 flex（board pane + `.workspace-left-divider` + `.group-area`）；`group-area-head` 显示“分组区域”与“添加区域”；每个托盘有 `.group-tray-head`（编号/×删除按钮，表格外不遮画布）与 `.group-tray-view.workspace-pane[data-puzzle-pane]`。行列由 `trayRows` 计算并用 flexGrow 权重排布，±8px splitter 捕获 pointermove 调整；左侧上下也按权重拖拽。隐藏“新建分组”在托盘激活时禁用（命名分组框只管理 left/right 的组）；引擎 `memberGroupIdsInRect`/`frameContainsGroup` 跳过 trayId 组。
+- 验证：vue-tsc/build 通过；纯模型验证 trayId restore/serialize/detach（双片组拆片继承）、无托盘旧组默认；浏览器自动化仍不稳定，未完成截图/拖放实测。人工验收：默认1个托盘；+1/2/3/4/5/9 的 1×1、2×2、3×3 与末行拉满；拖上下/行列分隔；各托盘空白拖动平移/滚轮缩放/缩放按钮；从右侧拖入托盘、拖回 right/left；托盘无吸附；×删除退回待拼；刷新恢复数量与归属；小地图全视口；命名分组框只在 left/right 正常。

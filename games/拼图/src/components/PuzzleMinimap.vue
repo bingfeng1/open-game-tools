@@ -108,20 +108,14 @@ function handlePointerEnd(event: PointerEvent): void {
                 :height="piece.height"
             />
             <rect
+                v-for="(view, paneId) in viewports.panes"
+                :key="paneId"
                 class="minimap-viewport"
-                :class="{ 'minimap-viewport--active': viewports.active === 'left' }"
-                :x="viewports.left.viewport.x"
-                :y="viewports.left.viewport.y"
-                :width="viewports.left.viewport.width"
-                :height="viewports.left.viewport.height"
-            />
-            <rect
-                class="minimap-viewport"
-                :class="{ 'minimap-viewport--active': viewports.active === 'right' }"
-                :x="viewports.right.viewport.x"
-                :y="viewports.right.viewport.y"
-                :width="viewports.right.viewport.width"
-                :height="viewports.right.viewport.height"
+                :class="{ 'minimap-viewport--active': viewports.active === paneId }"
+                :x="view.viewport.x"
+                :y="view.viewport.y"
+                :width="view.viewport.width"
+                :height="view.viewport.height"
             />
         </svg>
     </aside>

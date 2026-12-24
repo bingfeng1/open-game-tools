@@ -119,7 +119,7 @@ export class JigsawEngine {
                     flipped: difficulty === 'hell' ? piece.flipped === true : false,
                 }
             })
-            return { id: total + index, pieces }
+            return { id: total + index, pieces, trayId: typeof saved.trayId === 'string' ? saved.trayId : undefined }
         })
         if (seen.size !== total || groups.length === 0) {
             throw new Error('存档没有覆盖全部拼块')
@@ -287,15 +287,21 @@ export class JigsawEngine {
      * 拖动松开前调用；不修改状态。返回让移动组吸到某个静止组所需的额外平移。
      * 简单模式只检查原始相邻拼块；困难模式检查所有方向相反、可以互相咬合的边。
      */
-    planSnap(groupId: number, dragX: number, dragY: number, tolerance: number): SnapCandidate | null {
+    planSnap(
+        groupId: number,
+        dragX: number,
+        dragY: number,
+        tolerance: number,
+        allowedAnchorGroupIds?: Set<number>,
+    ): SnapCandidate | null {
         const moving = this.getGroup(groupId)
         if (!moving || tolerance <= 0) {
             return null
         }
         const candidate =
             this.difficulty === 'hard' || this.difficulty === 'hell'
-                ? this.planHardSnap(moving, dragX, dragY, tolerance)
-                : this.planEasySnap(moving, dragX, dragY, tolerance)
+                ? this.planHardSnap(moving, dragX, dragY, tolerance, allowedAnchorGroupIds)
+                : this.planEasySnap(moving, dragX, dragY, tolerance, allowedAnchorGroupIds)
         return candidate
     }
 
@@ -449,6 +455,7 @@ export class JigsawEngine {
         const newGroup: PuzzleGroup = {
             id: this.nextGroupId,
             pieces: [{ ...detached }],
+            trayId: group.trayId,
         }
         this.nextGroupId += 1
         this.groups.push(newGroup)
@@ -1078,7 +1085,7 @@ export class JigsawEngine {
     }
 
     private frameContainsGroup(frame: PuzzleFrame, group: PuzzleGroup): boolean {
-        return group.pieces.some((placed) => this.pieceCenterInRect(placed, frame))
+        return !group.trayId && group.pieces.some((placed) => this.pieceCenterInRect(placed, frame))
     }
 
     /**
@@ -1308,7 +1315,7 @@ export class JigsawEngine {
     private memberGroupIdsInRect(rect: Rect, excludeGroupId?: number): number[] {
         const result: number[] = []
         for (const group of this.groups) {
-            if (group.id === excludeGroupId) {
+            if (group.id === excludeGroupId || group.trayId) {
                 continue
             }
             if (group.pieces.some((placed) => this.pieceCenterInRect(placed, rect))) {
@@ -1363,6 +1370,7 @@ export class JigsawEngine {
     serializeGroups(): SavedGroup[] {
         return this.groups.map((group) => ({
             pieces: group.pieces.map((piece) => ({ id: piece.id, x: piece.x, y: piece.y, rotation: piece.rotation, flipped: piece.flipped })),
+            trayId: group.trayId,
         }))
     }
 
@@ -1371,6 +1379,7 @@ export class JigsawEngine {
         dragX: number,
         dragY: number,
         tolerance: number,
+        allowedAnchorGroupIds?: Set<number>,
     ): SnapCandidate | null {
         let best: SnapCandidate | null = null
         let bestDistance = Number.POSITIVE_INFINITY
@@ -1384,7 +1393,11 @@ export class JigsawEngine {
             const gridCenter = pieceGridCenter(piece, cellW, cellH)
             for (const neighborId of this.neighborsOf(placed.id)) {
                 const neighborGroup = this.getGroupForPiece(neighborId)
-                if (!neighborGroup || neighborGroup.id === moving.id) {
+                if (
+                    !neighborGroup ||
+                    neighborGroup.id === moving.id ||
+                    (allowedAnchorGroupIds && !allowedAnchorGroupIds.has(neighborGroup.id))
+                ) {
                     continue
                 }
                 const neighbor = neighborGroup.pieces.find((item) => item.id === neighborId)
@@ -1424,13 +1437,17 @@ export class JigsawEngine {
         dragX: number,
         dragY: number,
         tolerance: number,
+        allowedAnchorGroupIds?: Set<number>,
     ): SnapCandidate | null {
         const { cellW, cellH } = this.board
         let best: SnapCandidate | null = null
         let bestDistance = Number.POSITIVE_INFINITY
 
         for (const anchorGroup of this.groups) {
-            if (anchorGroup.id === moving.id) {
+            if (
+                anchorGroup.id === moving.id ||
+                (allowedAnchorGroupIds && !allowedAnchorGroupIds.has(anchorGroup.id))
+            ) {
                 continue
             }
             for (const movingPiece of moving.pieces) {

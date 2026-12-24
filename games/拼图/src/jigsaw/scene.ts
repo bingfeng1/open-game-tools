@@ -60,8 +60,6 @@ interface GroupDragState {
 }
 
 const FRAME_TITLE_HEIGHT = 26
-const PANE_IDS: readonly PaneId[] = ['left', 'right']
-
 function unions(a: Rect | null, b: Rect): Rect {
     if (!a) {
         return { ...b }
@@ -98,9 +96,10 @@ export class PuzzleScene {
     private readonly engine: JigsawEngine
     private readonly image: HTMLCanvasElement
     private readonly callbacks: SceneCallbacks
-    private readonly panes: Record<PaneId, PaneStage>
-    private readonly paneElements: Partial<Record<PaneId, HTMLElement>> = {}
-    private readonly paneRects: Record<PaneId, Rect>
+    private readonly panes: Record<PaneId, PaneStage> = {}
+    private paneElements: Record<PaneId, HTMLElement> = {}
+    private readonly paneRects: Record<PaneId, Rect> = {}
+    private paneIds: PaneId[] = []
     private readonly paneBoundaryX: number
     private readonly groupViews = new Map<number, Konva.Group>()
     private readonly pieceNodes = new Map<number, Konva.Path>()
@@ -129,11 +128,7 @@ export class PuzzleScene {
         this.useShapeCache = engine.total >= 6
         this.cachePixelRatio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
         this.paneBoundaryX = getWorkspacePaneBoundaryX(engine.board)
-        this.paneRects = {
-            left: { x: 0, y: 0, width: 1, height: 1 },
-            right: { x: 0, y: 0, width: 1, height: 1 },
-        }
-        this.measurePaneRects()
+        this.paneIds = this.measurePaneRects()
 
         this.stage = new Konva.Stage({
             container,
@@ -149,29 +144,8 @@ export class PuzzleScene {
         this.dragCamera = new Konva.Group()
         this.dragLayer.add(this.dragCamera)
 
-        const makePane = (id: PaneId): PaneStage => {
-            const rect = this.paneRects[id]
-            const clip = { x: rect.x, y: rect.y, width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
-            const clipPiece = new Konva.Group({ clip: { ...clip } })
-            const pieceCamera = new Konva.Group()
-            clipPiece.add(pieceCamera)
-            this.layer.add(clipPiece)
-            const clipFrame = new Konva.Group({ clip: { ...clip } })
-            const frameCamera = new Konva.Group()
-            clipFrame.add(frameCamera)
-            this.frameLayer.add(clipFrame)
-            const frameBackdrop = new Konva.Group({ listening: false })
-            pieceCamera.add(frameBackdrop)
-            const camera = new PaneCamera(
-                [pieceCamera, frameCamera],
-                () => this.paneRects[id],
-                () => (this.panes ? this.getPaneContentBounds(id) : null),
-            )
-            return { id, clipPiece, pieceCamera, clipFrame, frameCamera, frameBackdrop, camera }
-        }
-        this.panes = {
-            left: makePane('left'),
-            right: makePane('right'),
+        for (const id of this.paneIds) {
+            this.panes[id] = this.buildPane(id)
         }
 
         const board = engine.board
@@ -205,6 +179,16 @@ export class PuzzleScene {
             visible: this.referenceOpacity > 0,
         })
         this.panes.left.pieceCamera.add(this.referenceImage)
+        for (const id of this.paneIds) {
+            if (id === 'left' || id === 'right') {
+                continue
+            }
+            const pane = this.panes[id]
+            if (pane) {
+                this.panes.right.camera.copyTransformTo(pane.pieceCamera)
+                this.panes.right.camera.copyTransformTo(pane.frameCamera)
+            }
+        }
 
         for (const group of engine.groups) {
             this.createGroupView(group)
@@ -228,42 +212,118 @@ export class PuzzleScene {
             })
         })
         this.resizeObserver.observe(container)
-        for (const id of PANE_IDS) {
-            const el = this.paneElements[id]
-            if (el) {
-                this.resizeObserver.observe(el)
-            }
+        for (const el of Object.values(this.paneElements)) {
+            this.resizeObserver.observe(el)
         }
 
         this.fitAll()
     }
 
-    private measurePaneRects(): void {
+    private buildPane(id: PaneId): PaneStage {
+        const rect = this.paneRects[id]
+        const clip = { x: rect.x, y: rect.y, width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
+        const clipPiece = new Konva.Group({ clip: { ...clip } })
+        const pieceCamera = new Konva.Group()
+        clipPiece.add(pieceCamera)
+        this.layer.add(clipPiece)
+        const clipFrame = new Konva.Group({ clip: { ...clip } })
+        const frameCamera = new Konva.Group()
+        clipFrame.add(frameCamera)
+        this.frameLayer.add(clipFrame)
+        const frameBackdrop = new Konva.Group({ listening: false })
+        pieceCamera.add(frameBackdrop)
+        const camera = new PaneCamera(
+            [pieceCamera, frameCamera],
+            () => this.paneRects[id],
+            () => this.getPaneContentBounds(id),
+        )
+        return { id, clipPiece, pieceCamera, clipFrame, frameCamera, frameBackdrop, camera }
+    }
+
+    /** 从 `[data-puzzle-pane]` 读取所有窗格屏幕矩形；窗格由 PlayView 的真实布局决定。 */
+    private measurePaneRects(): PaneId[] {
         const root = this.container.getBoundingClientRect()
         const paneSearchRoot = this.container.parentElement ?? document
-        for (const id of PANE_IDS) {
-            this.paneElements[id] = paneSearchRoot.querySelector<HTMLElement>(`[data-puzzle-pane="${id}"]`) ?? undefined
-        }
-        for (const id of PANE_IDS) {
-            const rect = this.paneElements[id]?.getBoundingClientRect()
-            if (rect && rect.width > 0 && rect.height > 0) {
+        const elements = Array.from(
+            paneSearchRoot.querySelectorAll<HTMLElement>('[data-puzzle-pane]'),
+        )
+        const nextElements: Record<PaneId, HTMLElement> = {}
+        const ids: PaneId[] = []
+        for (const element of elements) {
+            const id = element.dataset.puzzlePane
+            if (!id || nextElements[id]) {
+                continue
+            }
+            nextElements[id] = element
+            ids.push(id)
+            const rect = element.getBoundingClientRect()
+            if (rect.width > 0 && rect.height > 0) {
                 this.paneRects[id] = {
                     x: rect.left - root.left,
                     y: rect.top - root.top,
                     width: rect.width,
                     height: rect.height,
                 }
-            } else if (id === 'left') {
-                this.paneRects.left = { x: 0, y: 0, width: Math.max(1, root.width / 2), height: Math.max(1, root.height) }
-            } else {
-                this.paneRects.right = {
-                    x: root.width / 2,
-                    y: 0,
-                    width: Math.max(1, root.width / 2),
-                    height: Math.max(1, root.height),
+            }
+        }
+        this.paneElements = nextElements
+        return ids
+    }
+
+    /**
+     * 托盘数量变化后同步场景：读取新的 DOM 窗格、创建/销毁对应相机，
+     * 保留仍在的窗格相机，新托盘先复制右侧待拼区的相机视图。不重建拼图节点。
+     */
+    refreshPaneLayout(): void {
+        if (this.destroyed) {
+            return
+        }
+        const ids = this.measurePaneRects()
+        const nextSet = new Set(ids)
+        for (const id of Object.keys(this.panes)) {
+            if (nextSet.has(id)) {
+                continue
+            }
+            const removed = this.panes[id]!
+            delete this.panes[id]
+            for (const [groupId, view] of this.groupViews) {
+                if (view.getParent() !== removed.pieceCamera && view.getParent() !== removed.frameCamera) {
+                    continue
+                }
+                const group = this.engine.getGroup(groupId)
+                const targetId = group ? this.getPaneForGroup(group) : 'right'
+                const targetPane = (this.panes[targetId] ?? this.panes.right)?.pieceCamera
+                if (targetPane) {
+                    view.moveTo(targetPane)
+                    view.position({ x: 0, y: 0 })
+                }
+            }
+            removed.clipPiece.destroy()
+            removed.clipFrame.destroy()
+        }
+        for (const id of ids) {
+            if (!this.panes[id]) {
+                const pane = this.buildPane(id)
+                this.panes[id] = pane
+                const right = this.panes.right
+                if (right && id !== 'left' && id !== 'right') {
+                    right.camera.copyTransformTo(pane.pieceCamera)
+                    right.camera.copyTransformTo(pane.frameCamera)
                 }
             }
         }
+        this.paneIds = ids
+        if (!this.panes[this.activePane]) {
+            this.activePane = 'left'
+        }
+        this.resizeObserver.disconnect()
+        this.resizeObserver.observe(this.container)
+        for (const el of Object.values(this.paneElements)) {
+            this.resizeObserver.observe(el)
+        }
+        this.syncAllGroupPanes()
+        this.refreshFrameGeometry()
+        this.emitViewportChange()
     }
 
     /** 参考底图透明度：0 隐藏，按 0–1 直接作用于左栏画框内的原图。盲拼模式传 0。 */
@@ -326,6 +386,9 @@ export class PuzzleScene {
     }
 
     private getPaneForGroup(group: PuzzleGroup): PaneId {
+        if (group.trayId && this.panes[group.trayId]) {
+            return group.trayId
+        }
         const bounds = this.getGroupBounds(group)
         return bounds.x + bounds.width / 2 < this.paneBoundaryX ? 'left' : 'right'
     }
@@ -348,9 +411,9 @@ export class PuzzleScene {
         if (this.destroyed) {
             return
         }
-        for (const id of PANE_IDS) {
+        for (const id of this.paneIds) {
             const bounds = this.getPaneContentBounds(id)
-            if (bounds) {
+            if (bounds && this.panes[id]) {
                 this.panes[id].camera.fit(bounds)
             }
         }
@@ -569,7 +632,15 @@ export class PuzzleScene {
         if (this.busy || this.destroyed || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
             return
         }
-        const paneId: PaneId = point.x < this.paneBoundaryX ? 'left' : 'right'
+        const containing = this.paneIds.filter((id) => {
+            const rect = this.panes[id]?.camera.worldRect()
+            return rect && point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height
+        })
+        const preferred = containing.find((id) => id === this.activePane) ?? containing[0]
+        const paneId = preferred ?? (point.x < this.paneBoundaryX ? 'left' : 'right')
+        if (!this.panes[paneId]) {
+            return
+        }
         this.activePane = paneId
         this.panes[paneId].camera.centerOn(point)
         this.emitViewportChange()
@@ -588,11 +659,18 @@ export class PuzzleScene {
             return
         }
         this.updateFrameChromeScale()
-        this.callbacks.onViewportChange({
-            left: { viewport: this.panes.left.camera.worldRect(), screen: { ...this.paneRects.left } },
-            right: { viewport: this.panes.right.camera.worldRect(), screen: { ...this.paneRects.right } },
-            active: this.activePane,
-        })
+        const panes: PaneViewports['panes'] = {}
+        for (const id of this.paneIds) {
+            const pane = this.panes[id]
+            if (!pane) {
+                continue
+            }
+            panes[id] = {
+                viewport: pane.camera.worldRect(),
+                screen: { ...this.paneRects[id]! },
+            }
+        }
+        this.callbacks.onViewportChange({ panes, active: this.activePane })
     }
 
     /** 根据引擎里的分组框重建边框与标题栏（创建、删除、改名或移出重叠后调用）。 */
@@ -1020,7 +1098,8 @@ export class PuzzleScene {
             return
         }
         const parent = view.getParent()
-        if (parent !== this.panes.left.pieceCamera && parent !== this.panes.right.pieceCamera) {
+        const parentPane = this.paneIds.find((id) => this.panes[id]?.pieceCamera === parent)
+        if (!parentPane) {
             return
         }
         const target = this.panes[this.getPaneForGroup(group)].pieceCamera
@@ -1042,13 +1121,33 @@ export class PuzzleScene {
     }
 
     private paneAtStagePoint(point: Point): PaneId | null {
-        for (const id of PANE_IDS) {
+        for (const id of this.paneIds) {
             const rect = this.paneRects[id]
-            if (point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height) {
+            if (rect && point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height) {
                 return id
             }
         }
         return null
+    }
+
+    /** 分隔条/边框上的落点归到最近的窗格，保持拖放永远有目标。 */
+    private nearestPaneAtStagePoint(point: Point): PaneId | null {
+        let bestId: PaneId | null = null
+        let bestDistance = Number.POSITIVE_INFINITY
+        for (const id of this.paneIds) {
+            const rect = this.paneRects[id]
+            if (!rect) {
+                continue
+            }
+            const dx = point.x < rect.x ? rect.x - point.x : point.x > rect.x + rect.width ? point.x - (rect.x + rect.width) : 0
+            const dy = point.y < rect.y ? rect.y - point.y : point.y > rect.y + rect.height ? point.y - (rect.y + rect.height) : 0
+            const distance = dx * dx + dy * dy
+            if (distance < bestDistance) {
+                bestDistance = distance
+                bestId = id
+            }
+        }
+        return bestId
     }
 
     private beginGroupDrag(groupId: number, event: KonvaEventObject<MouseEvent>): void {
@@ -1197,31 +1296,27 @@ export class PuzzleScene {
             return
         }
         const baseBounds = this.getGroupBounds(group)
-        const currentCenterX = baseBounds.x + baseBounds.width / 2 + node.x()
-        let targetPane = this.paneAtStagePoint(pointer)
-        if (!targetPane) {
-            // 落在分隔条上：按整组多数/中心归栏；恰好压线时跟随最后的横向拖动方向，
-            // 没有明确方向时回到来源栏，而不是取消或留在线上。
-            if (currentCenterX < this.paneBoundaryX - 0.01) {
-                targetPane = 'left'
-            } else if (currentCenterX > this.paneBoundaryX + 0.01) {
-                targetPane = 'right'
-            } else if (Math.abs(drag.lastDirectionX) > 0.5) {
-                targetPane = drag.lastDirectionX < 0 ? 'left' : 'right'
-            } else {
-                targetPane = drag.sourcePane
-            }
+        const targetPane =
+            this.paneAtStagePoint(pointer) ??
+            this.nearestPaneAtStagePoint(pointer) ??
+            drag.sourcePane
+        if (!this.panes[targetPane]) {
+            this.cancelGroupDrag(groupId, node, drag.sourcePane)
+            return
         }
+        const targetIsTray = targetPane !== 'left' && targetPane !== 'right'
         const targetCamera = this.panes[targetPane].camera
         const targetPointer = targetCamera.toWorld(pointer)
         let dragX = targetPointer.x - drag.startWorld.x
         let dragY = targetPointer.y - drag.startWorld.y
-        // 整组包围盒必须完整落在目标栏内；压线时自动做最小水平位移把它推进正确区域。
+        // 只有上方完成区和右侧待拼区沿用世界 X 边界；下方托盘直接按目标相机落点。
         if (targetPane === 'left' && baseBounds.x + baseBounds.width + dragX > this.paneBoundaryX) {
             dragX -= baseBounds.x + baseBounds.width + dragX - this.paneBoundaryX
         } else if (targetPane === 'right' && baseBounds.x + dragX < this.paneBoundaryX) {
             dragX += this.paneBoundaryX - (baseBounds.x + dragX)
         }
+        // 进入托盘就归属该托盘；拖回完成区/待拼区则回到由左右世界边界归类。
+        group.trayId = targetIsTray ? targetPane : undefined
         const targetView = this.panes[targetPane]
         if (node.getParent() !== targetView.pieceCamera) {
             node.moveTo(targetView.pieceCamera)
@@ -1232,8 +1327,20 @@ export class PuzzleScene {
         this.dragLayer.batchDraw()
 
         this.engine.registerMove()
+        if (targetIsTray) {
+            // 下方托盘与右侧一样只整理/暂存，不触发拼块吸附。
+            this.engine.applyDrop(groupId, dragX, dragY, null)
+            this.settleWithoutSnap(groupId, node)
+            this.afterMove([groupId], 'drop')
+            return
+        }
         const tolerance = this.snapToleranceWorld(targetPane)
-        const candidate = this.engine.planSnap(groupId, dragX, dragY, tolerance)
+        const allowedAnchors = new Set(
+            this.engine.groups
+                .filter((candidate) => candidate.id !== groupId && this.getPaneForGroup(candidate) === targetPane)
+                .map((candidate) => candidate.id),
+        )
+        const candidate = this.engine.planSnap(groupId, dragX, dragY, tolerance, allowedAnchors)
         if (candidate) {
             this.animateSnapDrop(groupId, node, dragX, dragY, candidate)
             return
@@ -1597,12 +1704,13 @@ export class PuzzleScene {
     }
 
     private resizeStage(): void {
-        const oldCenters: Record<PaneId, Point> = {
-            left: { x: 0, y: 0 },
-            right: { x: 0, y: 0 },
-        }
-        for (const id of PANE_IDS) {
-            const world = this.panes[id].camera.worldRect()
+        const oldCenters: Record<PaneId, Point> = {}
+        for (const id of this.paneIds) {
+            const pane = this.panes[id]
+            if (!pane) {
+                continue
+            }
+            const world = pane.camera.worldRect()
             oldCenters[id] = { x: world.x + world.width / 2, y: world.y + world.height / 2 }
         }
         const width = Math.max(1, this.container.clientWidth)
@@ -1611,13 +1719,18 @@ export class PuzzleScene {
         if (width !== this.stage.width() || height !== this.stage.height()) {
             this.stage.size({ width, height })
         }
-        for (const id of PANE_IDS) {
+        for (const id of this.paneIds) {
             const pane = this.panes[id]
             const rect = this.paneRects[id]
+            if (!pane || !rect) {
+                continue
+            }
             const clip = { x: rect.x, y: rect.y, width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
             pane.clipPiece.setAttrs({ clip: { ...clip } })
             pane.clipFrame.setAttrs({ clip: { ...clip } })
-            pane.camera.centerOn(oldCenters[id])
+            if (oldCenters[id]) {
+                pane.camera.centerOn(oldCenters[id])
+            }
         }
         this.emitViewportChange()
     }

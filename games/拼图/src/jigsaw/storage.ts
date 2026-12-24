@@ -5,6 +5,7 @@ import type { Difficulty, PuzzleFrame, SavedGroup } from './types'
 export interface SavedSession {
     version: 5
     blindMode: boolean
+    trays: string[]
     id: string
     difficulty: Difficulty
     image:
@@ -178,10 +179,18 @@ function normalizeSession(value: unknown): SavedSession | null {
         if (value.blindMode !== undefined && typeof value.blindMode !== 'boolean') {
             return null
         }
+        if (
+            value.trays !== undefined &&
+            (!Array.isArray(value.trays) || !value.trays.every((tray) => typeof tray === 'string' && tray.length > 0))
+        ) {
+            return null
+        }
+        const trays = Array.isArray(value.trays) && value.trays.length > 0 ? (value.trays as string[]) : ['tray-1']
         return {
             ...value,
             groups: withDefaultRotation(value.groups as SavedGroup[]),
             blindMode: value.blindMode === true,
+            trays,
         } as unknown as SavedSession
     }
     if (value.version === 4) {
@@ -239,6 +248,7 @@ function upgradedSession(
         id,
         difficulty,
         blindMode: false,
+        trays: ['tray-1'],
         image: value.image as SavedSession['image'],
         targetCount: value.targetCount as number,
         cols: value.cols as number,
@@ -335,6 +345,9 @@ function withDefaultRotation(groups: SavedGroup[]): SavedGroup[] {
 
 function isSavedGroupV5(value: unknown): value is SavedGroup {
     if (!isSavedGroupV2(value)) {
+        return false
+    }
+    if (value.trayId !== undefined && typeof value.trayId !== 'string') {
         return false
     }
     return value.pieces.every(

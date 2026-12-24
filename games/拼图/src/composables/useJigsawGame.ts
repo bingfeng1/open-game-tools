@@ -72,6 +72,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const canFlipSelected = computed(
         () => difficulty.value === 'hell' && !complete.value && selectedGroupId.value !== null,
     )
+    const trayIds = ref<string[]>(['tray-1'])
 
     const {
         toast,
@@ -142,6 +143,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             id: runtime.sessionId,
             difficulty: runtime.difficulty,
             blindMode: runtime.blindMode,
+            trays: [...trayIds.value],
             image: imagePayload,
             targetCount: runtime.targetCount,
             cols: runtime.cols,
@@ -203,6 +205,7 @@ export function useJigsawGame(options: GameComposableOptions) {
 
     async function startNewGame(image: LoadedImage, target: number): Promise<void> {
         const grid = chooseGrid(target, image.width, image.height)
+        trayIds.value = ['tray-1']
         await launchRuntime(image, {
             seed: newSeed(),
             cols: grid.cols,
@@ -481,6 +484,49 @@ export function useJigsawGame(options: GameComposableOptions) {
         runtime.scene.flipGroup(selectedGroupId.value)
     }
 
+    function nextTrayId(): string {
+        let index = 1
+        while (trayIds.value.includes(`tray-${index}`)) {
+            index += 1
+        }
+        return `tray-${index}`
+    }
+
+    async function syncTrayLayout(): Promise<void> {
+        await nextTick()
+        const runtime = active
+        if (!runtime?.scene) {
+            return
+        }
+        runtime.scene.refreshPaneLayout()
+        persistNow()
+    }
+
+    /** 在左下分组区域添加一个独立托盘（最多 3×3=9 个）。 */
+    function handleAddGroupTray(): void {
+        const runtime = active
+        if (!runtime?.scene || trayIds.value.length >= 9) {
+            return
+        }
+        trayIds.value = [...trayIds.value, nextTrayId()]
+        void syncTrayLayout()
+    }
+
+    /** 删除一个托盘，里面的拼图退回右侧待拼区；最后一个托盘不可删除。 */
+    function handleRemoveGroupTray(trayId: string): void {
+        const runtime = active
+        if (!runtime || trayIds.value.length <= 1 || !trayIds.value.includes(trayId)) {
+            return
+        }
+        for (const group of runtime.engine.groups) {
+            if (group.trayId === trayId) {
+                group.trayId = undefined
+            }
+        }
+        trayIds.value = trayIds.value.filter((id) => id !== trayId)
+        void syncTrayLayout()
+    }
+
     function handleCreateFrame(rect: Rect): void {
         const runtime = active
         if (!runtime?.scene || complete.value) {
@@ -664,6 +710,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             }
             adoptImage(image, record.targetCount)
             blindMode.value = record.blindMode === true
+            trayIds.value = record.trays?.length ? [...record.trays] : ['tray-1']
             await launchRuntime(image, {
                 seed: record.seed,
                 cols: record.cols,
@@ -768,6 +815,9 @@ export function useJigsawGame(options: GameComposableOptions) {
         blindMode,
         handleSetReferenceOpacity,
         handleToggleEdgeMarks,
+        trayIds,
+        handleAddGroupTray,
+        handleRemoveGroupTray,
         handleCreateFrame,
         handleRotateSelected,
         canRotateSelected,

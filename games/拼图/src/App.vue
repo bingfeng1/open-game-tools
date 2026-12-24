@@ -54,6 +54,9 @@ const {
     canRotateSelected,
     handleFlipSelected,
     canFlipSelected,
+    trayIds,
+    handleAddGroupTray,
+    handleRemoveGroupTray,
     frameRenameDialog,
     confirmFrameRename,
     cancelFrameRename,
@@ -183,6 +186,7 @@ onBeforeUnmount(() => {
             :reference-opacity="referenceOpacity"
             :edge-marks-visible="edgeMarksVisible"
             :blind-mode="blindMode"
+            :tray-ids="trayIds"
             :elapsed-ms="elapsedMs"
             :save-state="saveState"
             @back="handleBackToSetup"
@@ -192,6 +196,8 @@ onBeforeUnmount(() => {
             @rotate-selected="handleRotateSelected"
             @reference-opacity="handleSetReferenceOpacity"
             @toggle-edge-marks="handleToggleEdgeMarks"
+            @add-group-tray="handleAddGroupTray"
+            @remove-group-tray="handleRemoveGroupTray"
             @minimap-navigate="handleMinimapNavigate"
             @create-frame="handleCreateFrame"
             @reshuffle="handleReshuffle"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { difficultyLabel, formatTime, hidesProgress } from '../jigsaw/format'
 import type { LoadedImage } from '../jigsaw/image'
 import type { Difficulty, EngineSnapshot, MinimapGeometry, PaneId, PaneViewports, Point, Rect, SaveState } from '../jigsaw/types'
@@ -20,6 +20,7 @@ const props = defineProps<{
     referenceOpacity: number
     edgeMarksVisible: boolean
     blindMode: boolean
+    trayIds: string[]
 }>()
 const emit = defineEmits<{
     back: []
@@ -33,6 +34,8 @@ const emit = defineEmits<{
     'rotate-selected': [direction: 1 | -1]
     'reference-opacity': [value: number]
     'toggle-edge-marks': []
+    'add-group-tray': []
+    'remove-group-tray': [trayId: string]
     'minimap-navigate': [point: Point]
     'create-frame': [rect: Rect]
 }>()
@@ -41,8 +44,13 @@ const canvasHost = ref<HTMLDivElement | null>(null)
 const splitRatio = ref(0.5)
 const showOriginal = ref(false)
 const groupDrawing = ref(false)
+const leftBoardWeight = ref(1.6)
+const leftGroupWeight = ref(1)
+const trayRowWeights = ref<number[]>([])
+const trayColWeights = ref<number[][]>([])
 const activePane = computed<PaneId>(() => props.paneViewports?.active ?? 'left')
-const activeView = computed(() => (props.paneViewports ? props.paneViewports[activePane.value] : null))
+const activeView = computed(() => (props.paneViewports ? props.paneViewports.panes[activePane.value] ?? null : null))
+const canCreateFrame = computed(() => activePane.value === 'left' || activePane.value === 'right')
 const workspaceColumns = computed(() => `${splitRatio.value}fr 12px ${1 - splitRatio.value}fr`)
 const progressPercent = computed(() => Math.round((props.info?.progress ?? 0) * 100))
 
@@ -52,6 +60,117 @@ function handleReferenceOpacity(event: Event): void {
         emit('reference-opacity', Math.min(100, Math.max(0, Math.round(value))))
     }
 }
+const trayRows = computed<string[][]>(() => {
+    const count = props.trayIds.length
+    const columns = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(count))))
+    const rows: string[][] = []
+    for (let index = 0; index < count; index += columns) {
+        rows.push(props.trayIds.slice(index, index + columns))
+    }
+    return rows
+})
+
+function resetTrayWeights(): void {
+    trayRowWeights.value = trayRows.value.map(() => 1)
+    trayColWeights.value = trayRows.value.map((row) => row.map(() => 1))
+}
+
+watch(
+    () => props.trayIds.join('|'),
+    () => resetTrayWeights(),
+    { immediate: true },
+)
+
+function clampWeight(value: number, total: number): number {
+    return Math.min(total - 0.15, Math.max(0.15, value))
+}
+
+function dragOnWindow(event: PointerEvent, onMove: (moveEvent: PointerEvent) => void): void {
+    event.preventDefault()
+    const move = (moveEvent: PointerEvent): void => onMove(moveEvent)
+    const up = (): void => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+        window.removeEventListener('pointercancel', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+}
+
+function beginLeftSplitDrag(event: PointerEvent): void {
+    if (event.button !== 0) {
+        return
+    }
+    const host = (event.currentTarget as HTMLElement).parentElement
+    if (!host) {
+        return
+    }
+    const rect = host.getBoundingClientRect()
+    const startY = event.clientY
+    const total = leftBoardWeight.value + leftGroupWeight.value
+    const startBoard = leftBoardWeight.value
+    dragOnWindow(event, (moveEvent) => {
+        const delta = ((moveEvent.clientY - startY) / Math.max(1, rect.height)) * total
+        const nextBoard = Math.min(total * 0.8, Math.max(total * 0.25, startBoard + delta))
+        leftBoardWeight.value = nextBoard
+        leftGroupWeight.value = total - nextBoard
+    })
+}
+
+function beginTrayRowResize(event: PointerEvent, rowIndex: number): void {
+    if (event.button !== 0) {
+        return
+    }
+    const grid = (event.currentTarget as HTMLElement).parentElement
+    if (!grid || !trayRowWeights.value[rowIndex + 1]) {
+        return
+    }
+    const rect = grid.getBoundingClientRect()
+    const startY = event.clientY
+    const total = trayRowWeights.value.reduce((sum, value) => sum + value, 0)
+    const startA = trayRowWeights.value[rowIndex] ?? 1
+    const startB = trayRowWeights.value[rowIndex + 1] ?? 1
+    dragOnWindow(event, (moveEvent) => {
+        const delta = ((moveEvent.clientY - startY) / Math.max(1, rect.height)) * total
+        const nextA = clampWeight(startA + delta, startA + startB)
+        const nextB = startA + startB - nextA
+        const next = [...trayRowWeights.value]
+        next[rowIndex] = nextA
+        next[rowIndex + 1] = nextB
+        trayRowWeights.value = next
+    })
+}
+
+function beginTrayColumnResize(event: PointerEvent, rowIndex: number, columnIndex: number): void {
+    if (event.button !== 0) {
+        return
+    }
+    const row = (event.currentTarget as HTMLElement).parentElement
+    const weights = trayColWeights.value[rowIndex]
+    if (!row || !weights || weights[columnIndex + 1] === undefined) {
+        return
+    }
+    const rect = row.getBoundingClientRect()
+    const startX = event.clientX
+    const total = weights.reduce((sum, value) => sum + value, 0)
+    const startA = weights[columnIndex] ?? 1
+    const startB = weights[columnIndex + 1] ?? 1
+    dragOnWindow(event, (moveEvent) => {
+        const delta = ((moveEvent.clientX - startX) / Math.max(1, rect.width)) * total
+        const nextA = clampWeight(startA + delta, startA + startB)
+        const nextB = startA + startB - nextA
+        const next = trayColWeights.value.map((rowWeights) => [...rowWeights])
+        const target = next[rowIndex]
+        if (!target) {
+            return
+        }
+        target[columnIndex] = nextA
+        target[columnIndex + 1] = nextB
+        trayColWeights.value = next
+    })
+}
+
 const timerText = computed(() => formatTime(props.elapsedMs))
 const saveLabel = computed(() => {
     if (props.saveState === 'saving') {
@@ -215,7 +334,7 @@ defineExpose({ getCanvasHost })
                             :title="groupDrawing ? '取消框选分组（Esc）' : '框选拼图创建命名分组；拖动分组标题栏可整组移动'"
                             :aria-label="groupDrawing ? '取消新建分组' : '新建分组'"
                             :aria-pressed="groupDrawing"
-                            :disabled="!paneViewports"
+                            :disabled="!paneViewports || !canCreateFrame"
                             @click="toggleGroupDrawing"
                         >
                             <svg class="icon"><use href="#i-group" /></svg>
@@ -293,11 +412,73 @@ defineExpose({ getCanvasHost })
                 <div class="play-main">
                     <div class="play-stage">
                         <div class="workspace-split" :style="{ gridTemplateColumns: workspaceColumns }">
-                            <div
-                                class="workspace-pane workspace-pane--left"
-                                :class="{ 'is-active': activePane === 'left' }"
-                                data-puzzle-pane="left"
-                            ></div>
+                            <div class="workspace-left">
+                                <div
+                                    class="workspace-pane workspace-pane--left"
+                                    :class="{ 'is-active': activePane === 'left' }"
+                                    data-puzzle-pane="left"
+                                    :style="{ flexGrow: leftBoardWeight }"
+                                ></div>
+                                <div
+                                    class="workspace-left-divider"
+                                    title="拖动调整拼图完成区与分组区域高度"
+                                    @pointerdown="beginLeftSplitDrag"
+                                ><i></i></div>
+                                <section class="group-area" :style="{ flexGrow: leftGroupWeight }">
+                                    <div class="group-area-head">
+                                        <span>分组区域</span>
+                                        <button
+                                            class="group-area-add"
+                                            type="button"
+                                            :disabled="trayIds.length >= 9"
+                                            title="添加一个独立分组托盘，最多 3×3 个"
+                                            aria-label="添加分组区域"
+                                            @click="emit('add-group-tray')"
+                                        >
+                                            <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+                                            <span>添加区域</span>
+                                        </button>
+                                    </div>
+                                    <div class="group-tray-grid">
+                                        <template v-for="(row, rowIndex) in trayRows" :key="rowIndex">
+                                            <div class="group-tray-row" :style="{ flexGrow: trayRowWeights[rowIndex] ?? 1 }">
+                                                <template v-for="(trayId, columnIndex) in row" :key="trayId">
+                                                    <section class="group-tray" :style="{ flexGrow: trayColWeights[rowIndex]?.[columnIndex] ?? 1 }">
+                                                        <header class="group-tray-head">
+                                                            <span>分组 {{ trayIds.indexOf(trayId) + 1 }}</span>
+                                                            <button
+                                                                type="button"
+                                                                class="group-tray-remove"
+                                                                :disabled="trayIds.length <= 1"
+                                                                :title="trayIds.length <= 1 ? '至少保留一个分组区域' : '删除这个分组区域（拼图退回待拼区）'"
+                                                                :aria-label="`删除分组区域 ${trayIds.indexOf(trayId) + 1}`"
+                                                                @click="emit('remove-group-tray', trayId)"
+                                                            >×</button>
+                                                        </header>
+                                                        <div
+                                                            class="workspace-pane group-tray-view"
+                                                            :class="{ 'is-active': activePane === trayId }"
+                                                            :data-puzzle-pane="trayId"
+                                                        ></div>
+                                                    </section>
+                                                    <div
+                                                        v-if="columnIndex < row.length - 1"
+                                                        class="group-tray-splitter group-tray-splitter--vertical"
+                                                        title="拖动调整左右大小"
+                                                        @pointerdown="beginTrayColumnResize($event, rowIndex, columnIndex)"
+                                                    ><i></i></div>
+                                                </template>
+                                            </div>
+                                            <div
+                                                v-if="rowIndex < trayRows.length - 1"
+                                                class="group-tray-splitter group-tray-splitter--horizontal"
+                                                title="拖动调整上下大小"
+                                                @pointerdown="beginTrayRowResize($event, rowIndex)"
+                                            ><i></i></div>
+                                        </template>
+                                    </div>
+                                </section>
+                            </div>
                             <div
                                 class="workspace-divider"
                                 role="separator"

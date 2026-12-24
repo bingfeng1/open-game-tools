@@ -21,7 +21,7 @@ export type Difficulty = 'easy' | 'normal' | 'hard' | 'hell'
 
 export type Rotation = 0 | 90 | 180 | 270
 
-export type PaneId = 'left' | 'right'
+export type PaneId = string
 
 export interface PaneView {
     /** 该栏可见的世界坐标矩形 */
@@ -31,8 +31,7 @@ export interface PaneView {
 }
 
 export interface PaneViewports {
-    left: PaneView
-    right: PaneView
+    panes: Record<PaneId, PaneView>
     active: PaneId
 }
 export type EdgeSide = 'top' | 'right' | 'bottom' | 'left'
@@ -65,6 +64,8 @@ export interface PuzzleGroup {
      * 困难模式允许错误咬合，成员可以有各自的位置。
      */
     pieces: PlacedPiece[]
+    /** 归属的下方分组托盘 id；没有则由左右世界边界决定。 */
+    trayId?: string
 }
 
 export interface PlacedPiece {
@@ -108,6 +109,7 @@ export interface SavedPiecePlacement {
 
 export interface SavedGroup {
     pieces: SavedPiecePlacement[]
+    trayId?: string
 }
 
 export interface EngineSnapshot {
