@@ -335,6 +335,7 @@ function isPositiveInteger(value: unknown): value is number {
 
 function withDefaultRotation(groups: SavedGroup[]): SavedGroup[] {
     return groups.map((group) => ({
+        ...group,
         pieces: group.pieces.map((piece) => ({
             ...piece,
             rotation: normalizeRotation(piece.rotation ?? 0),
