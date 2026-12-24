@@ -295,3 +295,7 @@
 - 顶栏删除“移出重叠”和“新建分组”按钮；PlayView 删除对应 emits、groupDrawing/activeView/canCreateFrame、框选处理与 FrameDrawOverlay 挂载；App 删除 `spread-overlaps`/`create-frame` 绑定与对应 composable 导出；`handleSpreadOverlaps`/`handleCreateFrame` 函数移除。引擎/场景中的旧分组框数据和渲染、分组标题栏的拖动/改名/删除/去重叠仍保留，仅不再提供新建入口；`FrameDrawOverlay.vue` 文件保留未使用；旧存档的命名分组框仍渲染并可管理。
 - `useJigsawGame.autoResolveOverlaps` 默认值从 false 改为 true；场景启动时照旧 `if (autoResolveOverlaps.value) enableAutoResolveOverlaps()`，因此新局默认开启，按钮可手动关闭。顶栏“自动整理”保持开关作用与 aria-pressed。
 - 验证：vue-tsc/build 通过；浏览器自动化未完成，人工确认顶栏只剩提示/自动整理/旋转/原图/重新打散等，自动整理初始高亮并生效、可关闭，旧存档分组框仍显示。
+
+### 2026-12-24 调整：移除“重新打散”
+
+- 用户要求去掉重新打散功能。PlayView 移除顶栏“重新打散”按钮和 `reshuffle` emit；App 移除 `@reshuffle`/destructure；useJigsawGame 移除 `handleReshuffle` 函数及导出。初次开局、继续、再拼一次等仍使用各自动作，不受影响；无重新打散入口。

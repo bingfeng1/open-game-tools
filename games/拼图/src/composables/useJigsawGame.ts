@@ -566,37 +566,6 @@ export function useJigsawGame(options: GameComposableOptions) {
         runtime.scene.centerOnWorld(point)
     }
 
-    function handleReshuffle(): void {
-        const runtime = active
-        if (!runtime || complete.value) {
-            return
-        }
-        const snapshot = runtime.engine.snapshot()
-        const doReshuffle = async (): Promise<void> => {
-            await launchRuntime(runtime.image, {
-                seed: newSeed(),
-                cols: runtime.cols,
-                rows: runtime.rows,
-                targetCount: runtime.targetCount,
-                sessionId: runtime.sessionId,
-                difficulty: runtime.difficulty,
-                blindMode: runtime.blindMode,
-            })
-            persistNow()
-        }
-        if (snapshot.connected > 0 || snapshot.moves > 0) {
-            askConfirm({
-                title: '重新打散这一局？',
-                message: '当前已接合的拼块、计时、步数和提示次数都会清零，轮廓与散落位置也会重新生成。',
-                confirmLabel: '重新打散',
-                cancelLabel: '继续拼',
-                onConfirm: doReshuffle,
-            })
-            return
-        }
-        void doReshuffle().catch((error) => showToast(describeError(error)))
-    }
-
     function handleBackToSetup(): void {
         const runtime = active
         if (!runtime || complete.value) {
@@ -771,7 +740,6 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleContinue,
         handleRemoveSaved,
         handleBackToSetup,
-        handleReshuffle,
         handleReplay,
         handleFinishToNewImage,
         handleHint,

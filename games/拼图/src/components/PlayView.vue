@@ -24,7 +24,6 @@ const props = defineProps<{
 const emit = defineEmits<{
     back: []
     hint: []
-    reshuffle: []
     'zoom-in': []
     'zoom-out': []
     'fit-all': []
@@ -301,10 +300,6 @@ defineExpose({ getCanvasHost })
                         <button class="tool-button" type="button" :title="blindMode ? '盲拼模式下不能查看原图' : '查看完整原图'" :aria-label="blindMode ? '盲拼模式下不能查看原图' : '查看完整原图'" :disabled="blindMode" @click="showOriginal = true">
                             <svg class="icon"><use href="#i-eye" /></svg>
                             <span>原图</span>
-                        </button>
-                        <button class="tool-button" type="button" title="重新打散这一局" aria-label="重新打散这一局" @click="emit('reshuffle')">
-                            <svg class="icon"><use href="#i-shuffle" /></svg>
-                            <span>重新打散</span>
                         </button>
                     </div>
                     </div>

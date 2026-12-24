@@ -37,7 +37,6 @@ const {
     handleContinue,
     handleRemoveSaved,
     handleBackToSetup,
-    handleReshuffle,
     handleReplay,
     handleFinishToNewImage,
     handleHint,
@@ -196,7 +195,6 @@ onBeforeUnmount(() => {
             @add-group-tray="handleAddGroupTray"
             @remove-group-tray="handleRemoveGroupTray"
             @minimap-navigate="handleMinimapNavigate"
-            @reshuffle="handleReshuffle"
             @zoom-in="zoomIn"
             @zoom-out="zoomOut"
             @fit-all="fitAllPieces"
