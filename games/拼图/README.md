@@ -267,3 +267,8 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - `.workspace-left` 顺序：left pane → workspace-left-divider → right pane（inline flexGrow=leftGroupWeight）；`workspace-divider` 后 `.group-area` 改为 grid column3 的整列分组区域。上下分隔调完成区/待拼区高度；左右分隔调左列/右侧分组区域宽度。场景不受影响（窗格由 data-puzzle-pane 动态识别）。
 - CSS：workspace-left 的两个 pane 都 flex:1 min-height:120；workspace-split > .group-area grid-column3；group-area 删除 flex:1/inline flexGrow 依赖。
 - 验证：vue-tsc/build 通过；浏览器自动化未完成，需人工确认新位置和拖拽/吸附/结算仍正常。
+
+### 2026-12-24 调整：左下待拼区初始拼图更宽扁
+
+- `scatter.ts`: `TARGET_LAYOUT_ASPECT` 移除，`TARGET_TRAY_ASPECT=2.3`；`rightSideSlots` 的行数候选由整体桌面 fit 改为散落块自身宽高比与 2.3 的对数误差最小。槽位/间距/坐标起点/boundary/seed 不变。新局初始网格更宽扁、左下 fit 后拼块更大；旧存档不重新散落。
+- 验证：纯模型抽样 6/16/32/48/96/300/1000 片宽高比约 1.52/1.71/2.00/1.81/2.68/2.09/2.29；vue-tsc/build 通过；浏览器自动化未完成，需人工看一下左下初始大小。

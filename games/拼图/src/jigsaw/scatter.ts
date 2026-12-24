@@ -4,7 +4,8 @@ import { createRng, shuffleInPlace } from './random'
 
 const SCATTER_SEED_SALT = 0x9e3779b9
 
-const TARGET_LAYOUT_ASPECT = 1.6
+// 左下“待拼区”默认约 2.2–2.6:1（宽扁）；初始排列优先贴合该区域，避免旧的整体桌面比例把托盘排成竖长条。
+const TARGET_TRAY_ASPECT = 2.3
 
 interface ScatterMetrics {
     gap: number
@@ -98,19 +99,22 @@ function rightSideSlots(
     gap: number,
     regionGap: number,
 ): Rect[] {
-    // 在“行数 × 列数”的整数网格里选一种，让整个桌面（左画框 + 右侧拼块区）
-    // 在常见宽屏桌面上能尽量大地完整显示；拼块区保持紧凑，不拉成长条。
+    // 行×列的初始网格直接以“左下待拼区”的宽扁形状为目标（而不是旧布局的整张桌面）。
+    // 同一片数下，比例越接近该窗格，相机 fit 后拼块就越大、左右空余越少。
     let bestRows = 1
-    let bestFit = -Infinity
+    let bestError = Infinity
     let bestArea = Infinity
     for (let rows = 1; rows <= count; rows += 1) {
         const columns = Math.ceil(count / rows)
-        const worldW = board.width + regionGap + columns * slotW
-        const worldH = Math.max(board.height, rows * slotH)
-        const fit = Math.min(TARGET_LAYOUT_ASPECT / worldW, 1 / worldH)
-        const area = worldW * worldH
-        if (fit > bestFit || (fit === bestFit && area < bestArea)) {
-            bestFit = fit
+        const blockW = columns * slotW
+        const blockH = rows * slotH
+        const aspectError = Math.abs(Math.log(blockW / blockH / TARGET_TRAY_ASPECT))
+        const area = blockW * blockH
+        if (
+            aspectError < bestError - 1e-9 ||
+            (Math.abs(aspectError - bestError) <= 1e-9 && area < bestArea)
+        ) {
+            bestError = aspectError
             bestRows = rows
             bestArea = area
         }
