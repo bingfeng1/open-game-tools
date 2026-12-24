@@ -240,3 +240,9 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - 删除 `.play-dock` footer；将 `.play-hud`（`.reference-control`、`.pane-legend`、`.hud-minimap-toggle`、`.zoom-tools`、`.play-tip`、可选 `PuzzleMinimap`）插入 `.play-bar` header 末尾，作为第二行。`.play-bar` 现为 `flex-wrap: wrap` + `column-gap`/`row-gap:0`；`.play-hud` flex-basis 100%，由 `.play-stage` 独占剩余高度。
 - `minimapOpen` 默认仍为 false；小地图在顶部 HUD 行右侧展开时占 190px，舞台 flex 自动让高；无底部栏、不在舞台覆盖。响应式 `.play-bar` 改用 `column-gap` 防止行距。
 - 验证：vue-tsc/build 通过；浏览器自动化未完成，人工确认提示/参考图/栏图例/缩放/小地图均在顶部、开合地图舞台高度变化、分隔条和拖动正常。
+
+### 2026-12-24 最终调整：小地图跨顶栏两行常驻
+
+- `PlayView` header 直接 grid：`.play-bar-main`（第1行）、`.play-hud`（第2行）占列1；`PuzzleMinimap`（无 toggle、无 minimapOpen）占列2并 `grid-row:1 / span 2`，有 `minimapGeometry && paneViewports` 时始终显示。删除 `.hud-minimap-toggle` 与 minimapOpen。`.play-hud` 只剩控制项+提示；`.zoom-tools margin-left:auto` 让缩放靠右。
+- `.play-bar` `display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto; column-gap:20px; row-gap:0`; 新增 `.play-bar-main` 样式；`.play-bar > .minimap` 跨两行居中靠右。响应式 ≤1210：`.play-bar-main {flex-wrap:wrap; row-gap:6px}`，`.play-bar > .minimap {width:170px}`；≤900 `.minimap` width160。
+- 验证：vue-tsc/build 通过；浏览器自动化仍挂起未截图，人工验证 1440/1024 顶栏小地图跨行、无重叠、提示/参考图/缩放/栏图例在第二行、画布全高。

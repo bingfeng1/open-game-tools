@@ -250,3 +250,11 @@
 - `.play-bar` 改为 `flex-wrap: wrap; column-gap:20px; row-gap:0;`，`.play-hud` 为 `flex: 0 0 100%`；小地图仍默认折叠，展开时在顶部 HUD 行右侧占位（190px；≤900px 160px），舞台 `.play-stage` 仍是唯一 flex:1 主体，所以画布整块变高，地图不再占用底部或覆盖。
 - `.play-dock*` / `.dock-minimap-toggle` 选择器改名为 `.play-hud*` / `.hud-minimap-toggle`；响应式 `.play-bar` 从 `gap:14px` 改为 `column-gap:14px` 防止 HUD 行上方多出 14px 行距。舞台内依旧只有画布/分组框绘制/分隔条和 pane 高亮。
 - 验收：底栏完全消失；提示、参考图、栏图例、缩放、小地图开关都位于顶部；打开小地图后顶部 HUD 行变高、舞台变矮但不被覆盖；关闭后恢复。
+
+### 2026-12-24 最终调整：小地图常驻并跨顶栏两行
+
+- 用户澄清：不要把小地图做成单独一行或折叠开关；“不要分开，小地图不用点击隐藏消失，直接跨两行放置，这样就有足够的空间了”。
+- 顶栏改为 CSS Grid：`grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto auto`。左侧第一行 `.play-bar-main`（原返回/标题/进度/工具）；左侧第二行 `.play-hud`（参考图、栏图例、缩放、操作提示）；右侧 `.minimap` 直接作为 header 子项 `grid-column:2; grid-row:1 / span 2; align-self:center`，始终显示（有几何数据时 `v-if`），跨两行获得高度，不在舞台内。
+- 删除 `minimapOpen`、折叠按钮和 `.hud-minimap-toggle` 样式；`PuzzleMinimap` 离开 HUD 内容，常驻在 header。没有底部栏，也没有小地图悬浮层；舞台高度=剩余全部高度。
+- 响应式（≤1210px）：`.play-bar-main` 允许换行、列间距缩小，小地图宽 170px（≤900 规则仍提供 160px）；顶部两行和地图依然不覆盖画布。
+- 验收：刷新后小地图直接出现在顶栏右侧并跨两类内容的高度；不需要点击；提示/参考图/栏图例/缩放仍在顶栏第二行左侧；舞台内没有 HUD 遮挡；1280/1440 下顶栏三段与小地图不挤爆，1024 下允许第一行内部换行。

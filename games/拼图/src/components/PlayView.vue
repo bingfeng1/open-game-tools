@@ -41,7 +41,6 @@ const canvasHost = ref<HTMLDivElement | null>(null)
 const splitRatio = ref(0.5)
 const showOriginal = ref(false)
 const groupDrawing = ref(false)
-const minimapOpen = ref(false)
 const activePane = computed<PaneId>(() => props.paneViewports?.active ?? 'left')
 const activeView = computed(() => (props.paneViewports ? props.paneViewports[activePane.value] : null))
 const workspaceColumns = computed(() => `${splitRatio.value}fr 12px ${1 - splitRatio.value}fr`)
@@ -125,6 +124,7 @@ defineExpose({ getCanvasHost })
 <template>
     <section class="play-page" aria-label="拼图桌">
                 <header class="play-bar">
+                    <div class="play-bar-main">
                     <div class="play-identity">
                         <button class="icon-button" type="button" title="暂存并返回首页" aria-label="暂存并返回首页" @click="emit('back')">
                             <svg class="icon"><use href="#i-arrow-left" /></svg>
@@ -230,6 +230,7 @@ defineExpose({ getCanvasHost })
                             <span>重新打散</span>
                         </button>
                     </div>
+                    </div>
                     <div class="play-hud">
                         <div class="play-hud-main">
                             <div class="play-hud-controls">
@@ -258,20 +259,6 @@ defineExpose({ getCanvasHost })
                                     <span :class="{ 'is-active': activePane === 'left' }">拼图板</span>
                                     <span :class="{ 'is-active': activePane === 'right' }">待拼区</span>
                                 </div>
-                                <button
-                                    class="hud-minimap-toggle"
-                                    :class="{ 'is-active': minimapOpen }"
-                                    type="button"
-                                    :title="minimapOpen ? '收起小地图，释放拼图区域' : '在顶部展开小地图，不遮挡拼图'"
-                                    :aria-label="minimapOpen ? '收起小地图' : '展开小地图'"
-                                    :aria-expanded="minimapOpen"
-                                    aria-controls="puzzle-minimap"
-                                    :disabled="!minimapGeometry || !paneViewports"
-                                    @click="minimapOpen = !minimapOpen"
-                                >
-                                    <svg class="icon" aria-hidden="true"><use href="#i-map" /></svg>
-                                    <span>{{ minimapOpen ? '收起地图' : '小地图' }}</span>
-                                </button>
                                 <div class="zoom-tools" aria-label="视图控制">
                                     <button type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
                                         <svg class="icon"><use href="#i-minus" /></svg>
@@ -293,14 +280,14 @@ defineExpose({ getCanvasHost })
                                 <span v-else>拖动拼块 · 正确相邻会自动吸合 · 双击拆下一块 · 在任一栏拖空白处平移 · 滚轮缩放</span>
                             </div>
                         </div>
-                        <PuzzleMinimap
-                            v-if="minimapOpen && minimapGeometry && paneViewports"
-                            id="puzzle-minimap"
-                            :geometry="minimapGeometry"
-                            :viewports="paneViewports"
-                            @navigate="emit('minimap-navigate', $event)"
-                        />
                     </div>
+                    <PuzzleMinimap
+                        v-if="minimapGeometry && paneViewports"
+                        id="puzzle-minimap"
+                        :geometry="minimapGeometry"
+                        :viewports="paneViewports"
+                        @navigate="emit('minimap-navigate', $event)"
+                    />
                 </header>
 
                 <div class="play-main">

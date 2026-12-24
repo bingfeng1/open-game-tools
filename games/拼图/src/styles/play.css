@@ -12,9 +12,10 @@
 .play-bar {
     position: relative;
     z-index: 5;
-    display: flex;
+    display: grid;
     flex: 0 0 auto;
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
     align-items: center;
     column-gap: 20px;
     row-gap: 0;
@@ -24,6 +25,15 @@
     background: rgba(250, 247, 239, 0.9);
     box-shadow: 0 5px 22px rgba(85, 59, 30, 0.055);
     backdrop-filter: blur(16px);
+}
+
+.play-bar-main {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    min-width: 0;
 }
 
 .play-identity {
@@ -248,14 +258,23 @@
 }
 
 .play-hud {
+    grid-column: 1;
+    grid-row: 2;
     display: flex;
-    flex: 0 0 100%;
     align-items: center;
     gap: 14px;
-    margin-top: 8px;
+    width: 100%;
+    margin-top: 4px;
     padding-top: 8px;
     border-top: 1px solid rgba(125, 91, 53, 0.14);
     min-width: 0;
+}
+
+.play-bar > .minimap {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
 }
 
 .play-hud-main {
@@ -317,6 +336,7 @@
     flex: 0 0 auto;
     align-items: center;
     gap: 3px;
+    margin-left: auto;
     padding: 4px;
     border: 1px solid rgba(125, 91, 53, 0.17);
     border-radius: 13px;
@@ -706,45 +726,6 @@
     background: rgba(223, 235, 218, 0.9);
 }
 
-.hud-minimap-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    margin-left: auto;
-    padding: 6px 10px;
-    border: 1px solid rgba(125, 91, 53, 0.17);
-    border-radius: 999px;
-    color: #6c5d4c;
-    background: rgba(255, 251, 243, 0.76);
-    font: inherit;
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-}
-
-.hud-minimap-toggle .icon {
-    width: 14px;
-    height: 14px;
-}
-
-.hud-minimap-toggle:hover {
-    border-color: rgba(166, 90, 45, 0.4);
-    color: var(--accent-dark);
-    background: #fffaf3;
-}
-
-.hud-minimap-toggle.is-active {
-    border-color: rgba(77, 103, 84, 0.38);
-    color: #405644;
-    background: rgba(232, 242, 228, 0.9);
-}
-
-.hud-minimap-toggle:disabled {
-    opacity: 0.42;
-    cursor: not-allowed;
-}
-
 @media (max-width: 900px) {
     .play-hud {
         gap: 8px;
@@ -755,7 +736,4 @@
         width: 160px;
     }
 
-    .hud-minimap-toggle {
-        margin-left: 0;
-    }
 }

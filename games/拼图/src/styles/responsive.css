@@ -26,6 +26,15 @@
         padding-left: 16px;
     }
 
+    .play-bar-main {
+        flex-wrap: wrap;
+        row-gap: 6px;
+    }
+
+    .play-bar > .minimap {
+        width: 170px;
+    }
+
     .play-tools {
         gap: 7px;
     }
