@@ -68,6 +68,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const paneViewports = shallowRef<PaneViewports | null>(null)
     const autoResolveOverlaps = ref(false)
     const viewLocked = ref(false)
+    const cornerLock = ref(true)
     const referenceOpacity = ref(38)
     const edgeMarksVisible = ref(false)
     const blindMode = ref(false)
@@ -321,6 +322,7 @@ export function useJigsawGame(options: GameComposableOptions) {
             runtime.scene.setReferenceOpacity(runtime.blindMode ? 0 : referenceOpacity.value / 100)
             runtime.scene.setEdgeMarksVisible(edgeMarksVisible.value)
             runtime.scene.setLeftViewLocked(viewLocked.value)
+            runtime.scene.setCornerLock(cornerLock.value)
             minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups, engine.frames)
             if (autoResolveOverlaps.value) {
                 runtime.scene.enableAutoResolveOverlaps()
@@ -531,6 +533,21 @@ export function useJigsawGame(options: GameComposableOptions) {
         viewLocked.value = !viewLocked.value
         runtime.scene.setLeftViewLocked(viewLocked.value)
         showToast(viewLocked.value ? '已锁定左上拼图区域的画面，只能缩放' : '已解锁左上拼图区域的画面')
+    }
+
+    /** 开启后，正确就位到左上方画框的角块自动受保护；仅角块，不改变难度/完成规则。 */
+    function handleToggleCornerLock(): void {
+        const runtime = active
+        if (!runtime?.scene) {
+            return
+        }
+        cornerLock.value = !cornerLock.value
+        runtime.scene.setCornerLock(cornerLock.value)
+        showToast(
+            cornerLock.value
+                ? '已开启锁定角块：正确就位的角块会固定，连上的整组不会被误拖'
+                : '已关闭锁定角块：角块可以重新拖动',
+        )
     }
 
     /** 旋转当前选中的拼图组：右键/工具栏按钮/R 键共用；普通与困难模式可用。 */
@@ -841,6 +858,8 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleToggleEdgeMarks,
         viewLocked,
         handleToggleViewLock,
+        cornerLock,
+        handleToggleCornerLock,
         trayIds,
         handleAddGroupTray,
         handleRemoveGroupTray,

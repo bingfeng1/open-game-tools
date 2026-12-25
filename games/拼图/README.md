@@ -317,3 +317,13 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 - `scene.fitAll()`：依次 fit `left`（画框，无上限）→ fit `right`（有内容时上限=画框适配比例；无内容则复制 left 相机）→ 每个托盘（有内容时 fit 且上限=`getRightFitScale()`：待拼区内容自身的适配比例并以画框适配比例为上限，待拼区为空时退回画框比例；无内容则复制 right 相机）。删掉构造器在 fit 前复制 right→托盘 的循环。`fitActivePane`、`arrangeScatter` 用的 `fitPane` 都复用 `fitPaneToContent`（返回是否适配）；空窗格不再被 fit 成 identity。
 - 效果：新局默认托盘相机与待拼区同尺度（6 片简单约 0.1408 而非 1），拖入托盘尺寸/抓取正常；2 块托盘退出→继续前后同为 0.1408（不再放大）；10 格滚轮可从 0.1408 缩到 0.0543（旧下限约 0.101）；“适应”回到上限 0.1334 而非撑满整栏；待拼区清空后继续，右窗格复制画框相机（0.3453）、托盘按 6 块内容 fit（0.1849），无异常。
 - 验证：`vue-tsc --noEmit` 通过；headless Chrome 实测 1440×900（新局 6 片简单、拖 2 块到托盘、暂存返回首页、继续；以及把 6 块全放托盘后继续）无 console 异常；截图对比退出前与继续后托盘内 2 块位置/尺寸一致。按仓库约定未自动跑 build，请手动 `pnpm run build:拼图` 验收。
+
+### 2026-12-25 新增：锁定角块
+
+- useJigsawGame: `cornerLock` ref（默认 false，会话内不存档）、`handleToggleCornerLock`；新场景创建调用 `scene.setCornerLock(cornerLock.value)`。App/PlayView prop/emit；顶栏 tool-button--corner-lock（i-lock）。
+- scene: `cornerLock` 状态、`setCornerLock`、`getLockedCornerPieceIds`/`groupHasLockedCorner`（动态按当前组算，不存名单）。锁定条件：原始角块（edgeMarkKind corner）、完成区 left 且无 trayId、rotation=0、!flipped、|x/y|<=0.01。包含锁定角的整组不可拖/转/翻/框拖/自动整理；dragstart、rotateGroup、flipGroup、doubleclick、handleFrameDragStart、spreadFrameOverlaps、afterMove、enableAutoResolveOverlaps 已加保护。双击仅拒绝锁定角本身，其他块仍可拆；关闭开关全部解锁。
+- 验证：vue-tsc 通过；agent 按 AGENTS 约定未自动 build/提交产物，需用户构建验收。
+
+### 2026-12-25 调整：锁定角块默认开启
+
+- `cornerLock = ref(true)`；新场景 setCornerLock(true)；按钮默认激活；可手动关闭；不写入存档。

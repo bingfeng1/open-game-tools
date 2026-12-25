@@ -340,3 +340,17 @@
 - 相机：`PaneCamera.fitScaleFor(bounds)` 拆出只算比例（无效返回 null）；`fit(bounds, { maxScale })` 可把适配比例压到给定上限；`minScale = Math.max(0.02, scale * 0.2)`（从适应比例可再缩小约 5 倍），`maxScale = Math.max(2.6, scale * 8)` 不变。
 - `scene.fitAll()`：先 `fitPaneToContent('left')`（画框无上限）→ 有内容则 fit `right`（上限 `getBoardFitScale()`=画框完整适配比例），无内容则 `copyPaneCamera('left','right')` → 对每个托盘：有内容则 fit（上限 `getRightFitScale()` = 待拼区内容自身适配比例，且不超过画框适配比例；待拼区为空回退画框适配比例），无内容则 `copyPaneCamera('right', tray)`。删除构造器里 fitAll 之前 right→托盘 的复制循环。`fitPaneToContent` 返回是否有内容被适配；`fitActivePane`、`fitPane('right')` 复用同一上限规则；`copyPaneCamera` 同时复制 pieceCamera 与 frameCamera。
 - 效果/验收：新局 6 片默认托盘相机与待拼区同尺度约 0.14 而非 1；拖入托盘不巨大。托盘放 2 块后退出→继续，托盘相机比例与退出前一致（0.1408），2 块的位置和屏幕尺寸不变，不再放大。托盘只有 1–2 块时滚轮可连续缩小（0.1408→0.0543，旧下限约 0.101），放大/缩小/平移正常；点“适应”最多回到待拼区/画框参考比例而非铺满整栏。把 6 块全放托盘（待拼区空）再继续：右窗格复制画框相机 0.3453、托盘按内容 fit 0.1849，无异常。跨窗格抓取偏移、autoResolve/锁定/互换/整理不受影响。
+
+### 2026-12-25 新增：锁定角块（只保护正确就位的角块，不改变难度/完成判定）
+
+- 用户确认规则：按钮打开后，任意一个原始角块只要位于左上完成区、朝向正确（rotation=0）、未翻转、平移为 (0,0)（贴在画框对应角），就锁定；不等四角齐全，每角独立触发；已放好的角在打开开关后立即生效；角块判断与原难度/完成规则无关。
+- 锁定只认角块；不单独锁定边块。任何吸附组只要包含已锁定的角块：整组禁止拖动、右键/中键旋转翻转、工具栏旋转、分组框拖动和自动整理移动；仍可选择、提示，其他拼块仍可吸附合并到该组。关闭开关全部解锁。
+- 双击拆片例外：锁定角块不能双击拆；其余任何块（包括已连到锁定角的正确边块/内部块/错误块）都仍可双击拆下；拆下后剩余组保持锁定，拆下的块自由。
+- 实现：`scene.cornerLock` + `scene.setCornerLock(enabled)`；`getLockedCornerPieceIds()` 动态遍历 engine.groups：`!group.trayId && getPaneForGroup(group)==='left'`、`edgeMarkKind(piece)==='corner'`、`normalizeRotation(rotation)===0`、`!flipped`、`|x|,|y|<=0.01`；`groupHasLockedCorner` 用 piece 集合判断。不存“永久锁定名单”，由当前局面实时得出；按钮状态为会话内（不写入存档）。
+- 保护点：node dragstart 停止拖动；doubleclick 拆片前查 clicked piece 是否锁定；rotateGroup/flipGroup；handleFrameDragStart 含锁定成员时阻止；spreadFrameOverlaps 含锁定成员返回 null；afterMove 过滤 movedGroupIds 中锁定组（仍作为同组 allowed 障碍供其他组避让）；enableAutoResolveOverlaps 的 allowed 排除含锁定角的组，避免整组被自动整理挪动。
+- UI：PlayView 顶栏新增 `.tool-button--corner-lock` 按钮（i-lock，激活态绿色），prop `cornerLock`/emit `toggle-corner-lock`；App 接线；useJigsawGame `cornerLock` ref、`handleToggleCornerLock`、启动新场景时 setCornerLock；toast 反馈。锁定画面按钮（leftViewLocked）与此互不替代。
+- 验证：vue-tsc 类型检查通过；按仓库约定 agent 未自动运行 build；需用户构建并人工验收：任一正确角立即锁、未连接边仍可动、连接后整组不动、自动整理不挪锁定组、双击可拆边/内部/错块但不能拆锁定角、关闭后全解锁。
+
+### 2026-12-25 调整：锁定角块默认开启
+
+- 用户确认默认打开“锁定角块”。`useJigsawGame.cornerLock = ref(true)`；场景创建时 setCornerLock(true)，按钮初始为激活态；仍可手动关闭；刷新后默认开启（状态本身不存盘）。

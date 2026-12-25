@@ -22,6 +22,7 @@ const props = defineProps<{
     trayIds: string[]
     scatterSide: ScatterSide
     viewLocked: boolean
+    cornerLock: boolean
 }>()
 const emit = defineEmits<{
     back: []
@@ -36,6 +37,7 @@ const emit = defineEmits<{
     'reference-opacity': [value: number]
     'toggle-edge-marks': []
     'toggle-view-lock': []
+    'toggle-corner-lock': []
     'add-group-tray': []
     'remove-group-tray': [trayId: string]
     'minimap-navigate': [point: Point]
@@ -293,6 +295,18 @@ defineExpose({ getCanvasHost })
                         >
                             <svg class="icon"><use href="#i-spark" /></svg>
                             <span>自动整理</span>
+                        </button>
+                        <button
+                            class="tool-button tool-button--corner-lock"
+                            :class="{ 'is-active': cornerLock }"
+                            type="button"
+                            :title="cornerLock ? '关闭锁定角块：正确就位的角块恢复可拖动' : '开启锁定角块：正确放到画框的角块自动锁定，连上的整组不会被误拖；其他拼块仍可双击拆下修正'"
+                            aria-label="锁定角块"
+                            :aria-pressed="cornerLock"
+                            @click="emit('toggle-corner-lock')"
+                        >
+                            <svg class="icon"><use href="#i-lock" /></svg>
+                            <span>锁定角块</span>
                         </button>
                         <button
                             class="tool-button tool-button--rotate"

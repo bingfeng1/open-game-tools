@@ -4,7 +4,7 @@ import { PaneCamera } from './camera'
 import type { FrameSnapCandidate, JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
 import { getWorkspacePaneBoundaryX } from './scatter'
-import { edgeMarkKind, pieceGridCenter, placedShapeTransform, placedVisualBounds } from './rotation'
+import { edgeMarkKind, normalizeRotation, pieceGridCenter, placedShapeTransform, placedVisualBounds } from './rotation'
 import type { DropOutcome, PaneId, PaneViewports, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect, ScatterOrientation } from './types'
 
 export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move' | 'rotate' | 'flip' | 'arrange'
@@ -114,6 +114,7 @@ export class PuzzleScene {
     private busy = false
     private autoResolveOverlaps = false
     private leftViewLocked = false
+    private cornerLock = false
     private destroyed = false
     private selectedGroupId: number | null = null
     private hintGroupIds = new Set<number>()
@@ -336,7 +337,7 @@ export class PuzzleScene {
 
     /** 翻转整个选中/点中的组（左右镜像）；只有地狱难度可用。计一步并保存。 */
     flipGroup(groupId: number): boolean {
-        if (this.busy || this.destroyed || !this.engine.flipEnabled) {
+        if (this.busy || this.destroyed || !this.engine.flipEnabled || this.groupHasLockedCorner(groupId)) {
             return false
         }
         if (!this.engine.flipGroup(groupId)) {
@@ -555,6 +556,9 @@ export class PuzzleScene {
         if (this.busy || this.destroyed) {
             return null
         }
+        if (this.engine.getFrameMemberGroupIds(frameId).some((groupId) => this.groupHasLockedCorner(groupId))) {
+            return null
+        }
         const before = this.capturePlacementSnapshot()
         return this.finishSpread(this.engine.spreadOverlappingGroupsInFrame(frameId), before)
     }
@@ -574,6 +578,50 @@ export class PuzzleScene {
         }
     }
 
+    /** 开启/关闭“锁定角块”：动态判定正确就位的角块，不持久化锁定名单。 */
+    setCornerLock(enabled: boolean): void {
+        this.cornerLock = enabled
+    }
+
+    /**
+     * 当前真正锁定的角块：原始外框角块、位于左上完成区、rotation=0、未翻转，
+     * 且平移为 0（已在原图/画框对应角）。边块不会单独锁定。
+     */
+    private getLockedCornerPieceIds(): Set<number> {
+        const locked = new Set<number>()
+        if (!this.cornerLock || this.destroyed) {
+            return locked
+        }
+        for (const group of this.engine.groups) {
+            if (group.trayId || this.getPaneForGroup(group) !== 'left') {
+                continue
+            }
+            for (const placed of group.pieces) {
+                const piece = this.engine.board.pieces[placed.id]
+                if (!piece || edgeMarkKind(piece) !== 'corner') {
+                    continue
+                }
+                if (normalizeRotation(placed.rotation) !== 0 || placed.flipped) {
+                    continue
+                }
+                if (Math.abs(placed.x) > 0.01 || Math.abs(placed.y) > 0.01) {
+                    continue
+                }
+                locked.add(placed.id)
+            }
+        }
+        return locked
+    }
+
+    private groupHasLockedCorner(groupId: number): boolean {
+        const group = this.engine.getGroup(groupId)
+        if (!group) {
+            return false
+        }
+        const locked = this.getLockedCornerPieceIds()
+        return locked.size > 0 && group.pieces.some((placed) => locked.has(placed.id))
+    }
+
     /**
      * 打开自动去重叠开关时先清理一次全场已有重叠；返回被挪动的组数。
      * 没有重叠返回 0；正在播放其他动画或场景已销毁时返回 null。
@@ -588,7 +636,7 @@ export class PuzzleScene {
         for (const paneId of this.paneIds) {
             const allowed = new Set(
                 this.engine.groups
-                    .filter((group) => this.getPaneForGroup(group) === paneId)
+                    .filter((group) => this.getPaneForGroup(group) === paneId && !this.groupHasLockedCorner(group.id))
                     .map((group) => group.id),
             )
             if (allowed.size > 0) {
@@ -721,8 +769,13 @@ export class PuzzleScene {
             return
         }
         const before = this.capturePlacementSnapshot()
+        const movableGroupIds = movedGroupIds.filter((groupId) => !this.groupHasLockedCorner(groupId))
+        if (movableGroupIds.length === 0) {
+            this.callbacks.onAction(action)
+            return
+        }
         const movedPanes = new Set(
-            movedGroupIds
+            movableGroupIds
                 .map((groupId) => this.engine.getGroup(groupId))
                 .filter((group): group is NonNullable<typeof group> => Boolean(group))
                 .map((group) => this.getPaneForGroup(group)),
@@ -733,7 +786,7 @@ export class PuzzleScene {
                 .map((group) => group.id),
         )
         const relocatedGroupIds = this.engine.resolveMovedGroupsToNearestFree(
-            movedGroupIds,
+            movableGroupIds,
             this.paneBoundaryX,
             allowed,
         )
@@ -1043,10 +1096,14 @@ export class PuzzleScene {
             view.title.stopDrag()
             return
         }
+        const memberGroupIds = this.engine.getFrameMemberGroupIds(frameId)
+        if (memberGroupIds.some((groupId) => this.groupHasLockedCorner(groupId))) {
+            view.title.stopDrag()
+            return
+        }
         this.busy = true
         this.clearHint()
         this.setActivePane(view.pane)
-        const memberGroupIds = this.engine.getFrameMemberGroupIds(frameId)
         let contentLeft = frame.x
         let contentRight = frame.x + frame.width
         for (const groupId of memberGroupIds) {
@@ -1219,7 +1276,7 @@ export class PuzzleScene {
             this.selectAndRaiseGroup(group.id)
         })
         node.on('dragstart', (event: KonvaEventObject<MouseEvent>) => {
-            if (this.busy) {
+            if (this.busy || this.groupHasLockedCorner(group.id)) {
                 node.stopDrag()
                 return
             }
@@ -1660,6 +1717,10 @@ export class PuzzleScene {
         if (pieceId === undefined) {
             return
         }
+        // 已锁定的正确角块不能双击拆下；其他块（即使和锁定角同组）仍可拆下修正。
+        if (this.getLockedCornerPieceIds().has(pieceId)) {
+            return
+        }
         const outcome = this.engine.detachPiece(pieceId)
         if (!outcome) {
             return
@@ -1753,7 +1814,7 @@ export class PuzzleScene {
 
     /** 右键顺时针 90°、Shift+右键逆时针；只有普通/困难模式可用。 */
     rotateGroup(groupId: number, direction: 1 | -1): boolean {
-        if (this.busy || this.destroyed || !this.engine.rotationEnabled) {
+        if (this.busy || this.destroyed || !this.engine.rotationEnabled || this.groupHasLockedCorner(groupId)) {
             return false
         }
         if (!this.engine.rotateGroup(groupId, direction)) {

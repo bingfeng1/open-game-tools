@@ -52,6 +52,8 @@ const {
     handleToggleEdgeMarks,
     viewLocked,
     handleToggleViewLock,
+    cornerLock,
+    handleToggleCornerLock,
     handleRotateSelected,
     canRotateSelected,
     handleFlipSelected,
@@ -189,6 +191,7 @@ onBeforeUnmount(() => {
             :edge-marks-visible="edgeMarksVisible"
             :blind-mode="blindMode"
             :view-locked="viewLocked"
+            :corner-lock="cornerLock"
             :tray-ids="trayIds"
             :scatter-side="scatterSide"
             :elapsed-ms="elapsedMs"
@@ -202,6 +205,7 @@ onBeforeUnmount(() => {
             @reference-opacity="handleSetReferenceOpacity"
             @toggle-edge-marks="handleToggleEdgeMarks"
             @toggle-view-lock="handleToggleViewLock"
+            @toggle-corner-lock="handleToggleCornerLock"
             @add-group-tray="handleAddGroupTray"
             @remove-group-tray="handleRemoveGroupTray"
             @minimap-navigate="handleMinimapNavigate"
