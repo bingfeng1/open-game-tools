@@ -54,6 +54,9 @@ const {
     handleToggleViewLock,
     cornerLock,
     handleToggleCornerLock,
+    liveMode,
+    handleToggleLiveMode,
+    handleFindPieceByNumber,
     handleRotateSelected,
     canRotateSelected,
     handleFlipSelected,
@@ -192,6 +195,7 @@ onBeforeUnmount(() => {
             :blind-mode="blindMode"
             :view-locked="viewLocked"
             :corner-lock="cornerLock"
+            :live-mode="liveMode"
             :tray-ids="trayIds"
             :scatter-side="scatterSide"
             :elapsed-ms="elapsedMs"
@@ -206,6 +210,8 @@ onBeforeUnmount(() => {
             @toggle-edge-marks="handleToggleEdgeMarks"
             @toggle-view-lock="handleToggleViewLock"
             @toggle-corner-lock="handleToggleCornerLock"
+            @toggle-live-mode="handleToggleLiveMode"
+            @find-piece-by-number="handleFindPieceByNumber"
             @add-group-tray="handleAddGroupTray"
             @remove-group-tray="handleRemoveGroupTray"
             @minimap-navigate="handleMinimapNavigate"

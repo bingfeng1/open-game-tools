@@ -91,5 +91,12 @@
                     <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
                     <path d="M12 14.5v2.5" />
                 </symbol>
+                <symbol id="i-live" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="2.2" />
+                    <path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6" />
+                    <path d="M15.8 8.2a5.4 5.4 0 0 1 0 7.6" />
+                    <path d="M5.2 5.2a9.6 9.6 0 0 0 0 13.6" />
+                    <path d="M18.8 5.2a9.6 9.6 0 0 1 0 13.6" />
+                </symbol>
             </svg>
 </template>

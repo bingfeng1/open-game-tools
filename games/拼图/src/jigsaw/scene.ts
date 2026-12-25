@@ -115,6 +115,14 @@ export class PuzzleScene {
     private autoResolveOverlaps = false
     private leftViewLocked = false
     private cornerLock = false
+    private liveMode = false
+    private numberByPieceId = new Map<number, number>()
+    private pieceIdByNumber = new Map<number, number>()
+    private searchHighlight: {
+        overlay: Konva.Group
+        view: Konva.Group
+        timer: number
+    } | null = null
     private destroyed = false
     private selectedGroupId: number | null = null
     private hintGroupIds = new Set<number>()
@@ -340,6 +348,7 @@ export class PuzzleScene {
         if (this.busy || this.destroyed || !this.engine.flipEnabled || this.groupHasLockedCorner(groupId)) {
             return false
         }
+        this.clearSearchHighlight()
         if (!this.engine.flipGroup(groupId)) {
             return false
         }
@@ -440,6 +449,7 @@ export class PuzzleScene {
         if (this.busy || this.destroyed) {
             return null
         }
+        this.clearSearchHighlight()
         const before = this.capturePlacementSnapshot()
         const groupIds = this.engine.rearrangeScatterGroups(orientation, this.paneBoundaryX)
         if (groupIds.length === 0) {
@@ -542,6 +552,7 @@ export class PuzzleScene {
         if (this.busy || this.destroyed) {
             return null
         }
+        this.clearSearchHighlight()
         const before = this.capturePlacementSnapshot()
         const allowed = new Set(
             this.engine.groups
@@ -559,6 +570,7 @@ export class PuzzleScene {
         if (this.engine.getFrameMemberGroupIds(frameId).some((groupId) => this.groupHasLockedCorner(groupId))) {
             return null
         }
+        this.clearSearchHighlight()
         const before = this.capturePlacementSnapshot()
         return this.finishSpread(this.engine.spreadOverlappingGroupsInFrame(frameId), before)
     }
@@ -581,6 +593,248 @@ export class PuzzleScene {
     /** 开启/关闭“锁定角块”：动态判定正确就位的角块，不持久化锁定名单。 */
     setCornerLock(enabled: boolean): void {
         this.cornerLock = enabled
+    }
+
+    /** 设置直播模式的随机编号（pieceId → 展示编号），同一局内保持稳定。 */
+    setPieceNumbering(numbers: Map<number, number>): void {
+        this.numberByPieceId = new Map(numbers)
+        this.pieceIdByNumber = new Map()
+        for (const [pieceId, number] of numbers) {
+            this.pieceIdByNumber.set(number, pieceId)
+        }
+        this.syncLiveNumberLabels()
+    }
+
+    /** 直播模式只给未被吸附合并的散落单块显示随机编号。 */
+    setLiveMode(enabled: boolean): void {
+        if (this.liveMode === enabled) {
+            return
+        }
+        this.liveMode = enabled
+        if (!enabled) {
+            this.clearSearchHighlight()
+        }
+        this.syncLiveNumberLabels()
+    }
+
+    /**
+     * 查找编号：切到该拼块所属窗格并居中；若拼块在屏幕上太小，先放大到可辨认。
+     * 返回 false 表示编号不存在。查找是主动操作，不受左上“锁定画面”影响。
+     */
+    focusPieceByNumber(number: number): boolean {
+        if (this.destroyed) {
+            return false
+        }
+        const pieceId = this.pieceIdByNumber.get(number)
+        if (pieceId === undefined) {
+            return false
+        }
+        const group = this.engine.getGroupForPiece(pieceId)
+        if (!group) {
+            return false
+        }
+        const placed = group.pieces.find((candidate) => candidate.id === pieceId)
+        const piece = this.engine.board.pieces[pieceId]
+        if (!placed || !piece) {
+            return false
+        }
+        const paneId = this.getPaneForGroup(group)
+        const pane = this.panes[paneId]
+        if (!pane) {
+            return false
+        }
+        const { cellW, cellH } = this.engine.board
+        const center = pieceGridCenter(piece, cellW, cellH)
+        center.x += placed.x
+        center.y += placed.y
+        const shortSide = Math.max(1, Math.min(cellW, cellH))
+        const currentScreenSize = shortSide * pane.camera.scale()
+        if (currentScreenSize < 64) {
+            pane.camera.zoomBy(64 / currentScreenSize)
+        }
+        pane.camera.centerOn(center)
+        this.activePane = paneId
+        this.emitViewportChange()
+        this.showSearchHighlight(group.id, number, center)
+        return true
+    }
+
+    private syncLiveNumberLabels(): void {
+        if (this.destroyed) {
+            return
+        }
+        for (const [groupId, view] of this.groupViews) {
+            const group = this.engine.getGroup(groupId)
+            const labels = view
+                .getChildren()
+                .filter((child) => (child.attrs as { pieceNumberLabel?: boolean }).pieceNumberLabel)
+            const shouldShow = this.liveMode && group?.pieces.length === 1
+            if (!shouldShow) {
+                for (const label of labels) {
+                    label.destroy()
+                }
+                continue
+            }
+            if (labels.length > 0) {
+                continue
+            }
+            const placed = group.pieces[0]
+            if (!placed) {
+                continue
+            }
+            const label = this.createNumberLabel(placed.id)
+            if (label) {
+                view.add(label)
+                label.moveToTop()
+            }
+        }
+        this.layer.batchDraw()
+    }
+
+    private createNumberLabel(pieceId: number): Konva.Text | null {
+        const number = this.numberByPieceId.get(pieceId)
+        const group = this.engine.getGroupForPiece(pieceId)
+        const piece = this.engine.board.pieces[pieceId]
+        if (number === undefined || !group || !piece) {
+            return null
+        }
+        const placed = group.pieces.find((candidate) => candidate.id === pieceId)
+        if (!placed) {
+            return null
+        }
+        const { cellW, cellH } = this.engine.board
+        const shortSide = Math.max(1, Math.min(cellW, cellH))
+        const fontSize = Math.max(8, shortSide * 0.28)
+        const center = pieceGridCenter(piece, cellW, cellH)
+        center.x += placed.x
+        center.y += placed.y
+        const label = this.createNumberText(
+            String(number),
+            center.x,
+            center.y,
+            fontSize,
+            fontSize * Math.max(1.45, String(number).length * 0.72),
+            fontSize * 1.4,
+            'rgba(255, 252, 243, 0.84)',
+            Math.max(2, fontSize * 0.16),
+            'rgba(72, 219, 255, 0.95)',
+            Math.max(10, fontSize * 0.65),
+        )
+        label.setAttrs({ noGroupStyle: true, pieceNumberLabel: true, pieceId })
+        return label
+    }
+
+    private createNumberText(
+        text: string,
+        x: number,
+        y: number,
+        fontSize: number,
+        width: number,
+        height: number,
+        fill: string,
+        strokeWidth: number,
+        shadowColor: string,
+        shadowBlur: number,
+    ): Konva.Text {
+        return new Konva.Text({
+            x,
+            y,
+            width,
+            height,
+            offsetX: width / 2,
+            offsetY: height / 2,
+            text,
+            align: 'center',
+            verticalAlign: 'middle',
+            fontFamily: 'Arial, "Helvetica Neue", sans-serif',
+            fontStyle: 'bold',
+            fontSize,
+            fill,
+            stroke: 'rgba(20, 15, 10, 0.8)',
+            strokeWidth,
+            fillAfterStrokeEnabled: true,
+            shadowColor,
+            shadowBlur,
+            shadowOpacity: 0.96,
+            shadowForStrokeEnabled: false,
+            listening: false,
+            perfectDrawEnabled: false,
+        })
+    }
+
+    private showSearchHighlight(groupId: number, number: number, center: Point): void {
+        this.clearSearchHighlight()
+        const view = this.groupViews.get(groupId)
+        if (!view) {
+            return
+        }
+        const { cellW, cellH } = this.engine.board
+        const shortSide = Math.max(1, Math.min(cellW, cellH))
+        const radius = Math.max(cellW, cellH) * 0.56
+        const overlay = new Konva.Group({ listening: false })
+        overlay.setAttr('noGroupStyle', true)
+        const ring = new Konva.Circle({
+            x: center.x,
+            y: center.y,
+            radius,
+            fillEnabled: false,
+            stroke: 'rgba(255, 235, 102, 0.98)',
+            strokeWidth: Math.max(3.2, shortSide * 0.055),
+            shadowColor: 'rgba(62, 226, 255, 0.98)',
+            shadowBlur: Math.max(16, shortSide * 0.36),
+            shadowOpacity: 1,
+            shadowForStrokeEnabled: true,
+            listening: false,
+            perfectDrawEnabled: false,
+        })
+        const innerRing = new Konva.Circle({
+            x: center.x,
+            y: center.y,
+            radius: Math.max(1, radius - Math.max(5, shortSide * 0.09)),
+            fillEnabled: false,
+            stroke: 'rgba(255, 255, 255, 0.96)',
+            strokeWidth: Math.max(1.6, shortSide * 0.025),
+            listening: false,
+            perfectDrawEnabled: false,
+        })
+        const badgeText = String(number)
+        const fontSize = Math.max(20, shortSide * 0.5)
+        const badge = this.createNumberText(
+            badgeText,
+            center.x,
+            center.y - radius - fontSize * 0.95,
+            fontSize,
+            fontSize * Math.max(1.45, badgeText.length * 0.72),
+            fontSize * 1.4,
+            '#fffdf4',
+            Math.max(3, fontSize * 0.16),
+            'rgba(62, 226, 255, 0.98)',
+            Math.max(18, fontSize * 0.8),
+        )
+        badge.setAttrs({ noGroupStyle: true, searchHighlight: true })
+        overlay.add(ring, innerRing, badge)
+        view.add(overlay)
+        overlay.moveToTop()
+        this.layer.batchDraw()
+        const timer = window.setTimeout(() => {
+            if (this.searchHighlight?.overlay === overlay) {
+                this.clearSearchHighlight()
+            }
+        }, 4200)
+        this.searchHighlight = { overlay, view, timer }
+    }
+
+    private clearSearchHighlight(): void {
+        if (!this.searchHighlight) {
+            return
+        }
+        window.clearTimeout(this.searchHighlight.timer)
+        const overlay = this.searchHighlight.overlay
+        this.searchHighlight = null
+        if (overlay.getStage()) {
+            overlay.destroy()
+            this.layer.batchDraw()
+        }
     }
 
     /**
@@ -630,6 +884,7 @@ export class PuzzleScene {
         if (this.busy || this.destroyed) {
             return null
         }
+        this.clearSearchHighlight()
         this.autoResolveOverlaps = true
         const before = this.capturePlacementSnapshot()
         const movedGroupIds: number[] = []
@@ -1101,6 +1356,7 @@ export class PuzzleScene {
             view.title.stopDrag()
             return
         }
+        this.clearSearchHighlight()
         this.busy = true
         this.clearHint()
         this.setActivePane(view.pane)
@@ -1201,6 +1457,7 @@ export class PuzzleScene {
         if (this.destroyed) {
             return
         }
+        this.clearSearchHighlight()
         this.destroyed = true
         window.cancelAnimationFrame(this.resizeAnimation)
         if (this.hintTimer !== undefined) {
@@ -1306,6 +1563,7 @@ export class PuzzleScene {
         this.panes[this.getPaneForGroup(group)].pieceCamera.add(node)
         this.groupViews.set(group.id, node)
         this.refreshGroupStyle(group.id)
+        this.syncLiveNumberLabels()
     }
 
     private syncGroupPane(groupId: number): void {
@@ -1373,6 +1631,7 @@ export class PuzzleScene {
         if (!group || !view) {
             return
         }
+        this.clearSearchHighlight()
         const sourcePane = this.getPaneForGroup(group)
         const pointer = this.stagePointerFromEvent(event.evt)
         const sourceCamera = this.panes[sourcePane].camera
@@ -1471,7 +1730,10 @@ export class PuzzleScene {
         applyGroupStyle(view, this.hintGroupIds.has(groupId), this.selectedGroupId === groupId)
         if (this.useShapeCache) {
             for (const child of view.getChildren()) {
-                if ((child.attrs as { edgeMarker?: boolean }).edgeMarker) {
+                if (
+                    (child.attrs as { edgeMarker?: boolean; noGroupStyle?: boolean }).edgeMarker ||
+                    (child.attrs as { noGroupStyle?: boolean }).noGroupStyle
+                ) {
                     continue
                 }
                 child.cache({ pixelRatio: this.cachePixelRatio })
@@ -1666,6 +1928,7 @@ export class PuzzleScene {
     }
 
     private settleAfterDrop(outcome: DropOutcome): void {
+        this.clearSearchHighlight()
         const survivorView = this.groupViews.get(outcome.survivorId)
         if (!survivorView) {
             return
@@ -1690,6 +1953,7 @@ export class PuzzleScene {
         survivorView.moveToTop()
         this.syncGroupPane(outcome.survivorId)
         this.refreshGroupStyle(outcome.survivorId)
+        this.syncLiveNumberLabels()
         this.refreshFrameGeometry()
     }
 
@@ -1707,12 +1971,28 @@ export class PuzzleScene {
                 marker.position({ x: gridCenter.x + placed.x, y: gridCenter.y + placed.y })
             }
         }
+        const view = this.groupViews.get(group.id)
+        if (view) {
+            for (const child of view.getChildren()) {
+                const attrs = child.attrs as { pieceNumberLabel?: boolean; pieceId?: number }
+                if (!attrs.pieceNumberLabel || attrs.pieceId === undefined) {
+                    continue
+                }
+                const placed = group.pieces.find((candidate) => candidate.id === attrs.pieceId)
+                const piece = this.engine.board.pieces[attrs.pieceId]
+                if (placed && piece) {
+                    const gridCenter = pieceGridCenter(piece, cellW, cellH)
+                    child.position({ x: gridCenter.x + placed.x, y: gridCenter.y + placed.y })
+                }
+            }
+        }
     }
 
     private handleGroupDoubleClick(event: KonvaEventObject<MouseEvent>): void {
         if (this.busy || this.destroyed) {
             return
         }
+        this.clearSearchHighlight()
         const pieceId = (event.target.attrs as { pieceId?: number }).pieceId
         if (pieceId === undefined) {
             return
@@ -1817,6 +2097,7 @@ export class PuzzleScene {
         if (this.busy || this.destroyed || !this.engine.rotationEnabled || this.groupHasLockedCorner(groupId)) {
             return false
         }
+        this.clearSearchHighlight()
         if (!this.engine.rotateGroup(groupId, direction)) {
             return false
         }

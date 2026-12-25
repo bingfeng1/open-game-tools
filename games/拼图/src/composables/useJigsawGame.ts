@@ -7,6 +7,7 @@ import { buildMinimapGeometry } from '../jigsaw/minimap'
 import { createBoardGeometry } from '../jigsaw/outline'
 import { findPreset } from '../jigsaw/presets'
 import { newSeed } from '../jigsaw/random'
+import { createPieceNumbers } from '../jigsaw/liveNumbers'
 import { migrateLegacyScatterLayout } from '../jigsaw/scatter'
 import { MAX_SAVED_SESSIONS, newSessionId } from '../jigsaw/session'
 import { PuzzleScene, type SceneAction } from '../jigsaw/scene'
@@ -69,6 +70,7 @@ export function useJigsawGame(options: GameComposableOptions) {
     const autoResolveOverlaps = ref(false)
     const viewLocked = ref(false)
     const cornerLock = ref(true)
+    const liveMode = ref(false)
     const referenceOpacity = ref(38)
     const edgeMarksVisible = ref(false)
     const blindMode = ref(false)
@@ -323,6 +325,8 @@ export function useJigsawGame(options: GameComposableOptions) {
             runtime.scene.setEdgeMarksVisible(edgeMarksVisible.value)
             runtime.scene.setLeftViewLocked(viewLocked.value)
             runtime.scene.setCornerLock(cornerLock.value)
+            runtime.scene.setPieceNumbering(createPieceNumbers(engine.board.pieces.length, launch.seed))
+            runtime.scene.setLiveMode(liveMode.value)
             minimapGeometry.value = buildMinimapGeometry(engine.board, engine.groups, engine.frames)
             if (autoResolveOverlaps.value) {
                 runtime.scene.enableAutoResolveOverlaps()
@@ -548,6 +552,32 @@ export function useJigsawGame(options: GameComposableOptions) {
                 ? '已开启锁定角块：正确就位的角块会固定，连上的整组不会被误拖'
                 : '已关闭锁定角块：角块可以重新拖动',
         )
+    }
+
+    /** 直播模式（本地）：只显示随机编号与查找框，不接入任何直播平台。 */
+    function handleToggleLiveMode(): void {
+        const runtime = active
+        if (!runtime?.scene) {
+            return
+        }
+        liveMode.value = !liveMode.value
+        runtime.scene.setLiveMode(liveMode.value)
+        showToast(liveMode.value ? '直播模式已开启：散落拼块显示随机编号' : '直播模式已关闭')
+    }
+
+    function handleFindPieceByNumber(number: number): void {
+        const runtime = active
+        if (!runtime?.scene) {
+            return
+        }
+        const total = runtime.engine.board.pieces.length
+        if (!Number.isInteger(number) || number < 1 || number > total) {
+            showToast(`请输入 1–${total} 的编号`)
+            return
+        }
+        if (!runtime.scene.focusPieceByNumber(number)) {
+            showToast(`没有找到编号 ${number}`)
+        }
     }
 
     /** 旋转当前选中的拼图组：右键/工具栏按钮/R 键共用；普通与困难模式可用。 */
@@ -860,6 +890,9 @@ export function useJigsawGame(options: GameComposableOptions) {
         handleToggleViewLock,
         cornerLock,
         handleToggleCornerLock,
+        liveMode,
+        handleToggleLiveMode,
+        handleFindPieceByNumber,
         trayIds,
         handleAddGroupTray,
         handleRemoveGroupTray,

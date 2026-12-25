@@ -327,3 +327,10 @@ pnpm --filter @open-game-tools/jigsaw exec vue-tsc --noEmit -p tsconfig.json
 ### 2026-12-25 调整：锁定角块默认开启
 
 - `cornerLock = ref(true)`；新场景 setCornerLock(true)；按钮默认激活；可手动关闭；不写入存档。
+
+### 2026-12-25 新增：直播模式（随机编号 + 查找）
+
+- `jigsaw/liveNumbers.ts`: `createPieceNumbers(count, seed)` 随机 1..N 映射，独立盐值，基于存档 seed 稳定；不新增存档字段。
+- `useJigsawGame`: `liveMode` ref 默认 false、`handleToggleLiveMode`、`handleFindPieceByNumber`；场景创建 setPieceNumbering(...)、setLiveMode(liveMode)。App/PlayView prop/emit `live-mode`/`toggle-live-mode`/`find-piece-by-number`；顶栏 `.tool-button--live`、HUD `.live-find` 输入（仅开启时）。
+- scene: `setPieceNumbering`、`setLiveMode`、`focusPieceByNumber`、`syncLiveNumberLabels`、`createNumberLabel`、`showSearchHighlight`、`clearSearchHighlight`；标签仅单块组显示，Konva.Text 半透明+描边+外发光，upright、不拦截鼠标、noGroupStyle；查找读反向 number→piece 映射，切所属窗格、居中、短边<64px 自动放大；金环+强光+放大数字高亮约4.2秒，相关移动/拆合/整理时清除。applyPlacementsToShapes 更新标签/搜索环位置；sceneAppearance/缓存跳过 noGroupStyle 节点。
+- 验证：vue-tsc 通过；liveNumbers 纯模型自测唯一/确定/非顺序；AGENTS 要求用户手动 build 验收。

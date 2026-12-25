@@ -354,3 +354,12 @@
 ### 2026-12-25 调整：锁定角块默认开启
 
 - 用户确认默认打开“锁定角块”。`useJigsawGame.cornerLock = ref(true)`；场景创建时 setCornerLock(true)，按钮初始为激活态；仍可手动关闭；刷新后默认开启（状态本身不存盘）。
+
+### 2026-12-25 新增：直播模式随机编号 + 查找编号
+
+- 用户确认：编号必须随机散乱，不能按原图位置/ID 顺序（否则泄露答案）；仅本地直播功能，不接直播平台、不加弹幕。
+- 随机编号：新增 `jigsaw/liveNumbers.ts` 的 `createPieceNumbers(pieceCount, seed)`，用独立盐值 `(seed ^ 0x9e3779b9) >>> 0` + `createRng` / `shuffleInPlace` 生成 1..N 的随机排列，映射 pieceId→number；同一局由已保存的 seed 稳定决定，刷新/继续不变；新开局/再拼一次（newSeed）重新随机。不新增存档字段，不改散落/旋转随机序列。
+- 直播模式：`useJigsawGame.liveMode` 默认 false（会话内，不存档）；顶栏 `tool-button--live`（i-live）开关；`setPieceNumbering` 在场景启动时按 `engine.board.pieces.length, launch.seed` 设置；`setLiveMode` 控制标签。
+- 标签：仅当直播模式开启且该组为**单块散落组**时，在该组视图添加 Konva.Text 数字；同组吸附合并后移除（拆片变回单块再加）。数字固定 upright、不随拼块旋转/翻转，`listening:false`；半透明暖白 fill、深色描边、青色外发光、按短边自适应字号；`noGroupStyle` 防止选中/提示样式覆盖，`refreshGroupStyle` 跳过缓存/改写。
+- 查找：直播模式开启时 HUD 显示 `live-find`（编号输入 + 查找/回车）；App/PlayView emit `find-piece-by-number`；`useJigsawGame.handleFindPieceByNumber` 校验 1..total 并 toast；`scene.focusPieceByNumber` 切到拼块所属窗格（不必当前激活/不受锁定画面阻挡）、相机居中；若短边屏幕尺寸 <64px 先 zoomBy 放大；`showSearchHighlight` 在目标组添加金色双环 + 青色光晕 + 放大编号，约 4.2 秒或下次查找/拖动/旋转/翻转/拆片/合并/整理/自动整理时清除。
+- 验证：vue-tsc 通过；纯模型验证 8/48/300/1500 片随机排列唯一、同 seed 稳定、不是 ID 顺序；按 AGENTS 约定 agent 未自动 build/提交产物，需用户构建后人工验收标签/查找/居中/放大/样式。

@@ -20,7 +20,10 @@ export function applyGroupStyle(view: Konva.Group, isHint: boolean, isSelected: 
         shadowOffsetX: 0,
     }
     for (const child of view.getChildren()) {
-        if ((child.attrs as { edgeMarker?: boolean }).edgeMarker) {
+        if (
+            (child.attrs as { edgeMarker?: boolean }).edgeMarker ||
+            (child.attrs as { noGroupStyle?: boolean }).noGroupStyle
+        ) {
             continue
         }
         child.setAttrs(style)

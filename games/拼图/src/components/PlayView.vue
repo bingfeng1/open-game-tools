@@ -23,6 +23,7 @@ const props = defineProps<{
     scatterSide: ScatterSide
     viewLocked: boolean
     cornerLock: boolean
+    liveMode: boolean
 }>()
 const emit = defineEmits<{
     back: []
@@ -38,6 +39,8 @@ const emit = defineEmits<{
     'toggle-edge-marks': []
     'toggle-view-lock': []
     'toggle-corner-lock': []
+    'toggle-live-mode': []
+    'find-piece-by-number': [number: number]
     'add-group-tray': []
     'remove-group-tray': [trayId: string]
     'minimap-navigate': [point: Point]
@@ -50,6 +53,7 @@ const leftBoardWeight = ref(1.6)
 const leftGroupWeight = ref(1)
 const trayRowWeights = ref<number[]>([])
 const trayColWeights = ref<number[][]>([])
+const findNumber = ref('')
 const activePane = computed<PaneId>(() => props.paneViewports?.active ?? 'left')
 const workspaceColumns = computed(() => `${splitRatio.value}fr 12px ${1 - splitRatio.value}fr`)
 const workspaceRows = computed(
@@ -62,6 +66,14 @@ function handleReferenceOpacity(event: Event): void {
     if (Number.isFinite(value)) {
         emit('reference-opacity', Math.min(100, Math.max(0, Math.round(value))))
     }
+}
+
+function submitFindNumber(): void {
+    const raw = findNumber.value.trim()
+    if (!raw) {
+        return
+    }
+    emit('find-piece-by-number', Number(raw))
 }
 const trayRows = computed<string[][]>(() => {
     const count = props.trayIds.length
@@ -309,6 +321,18 @@ defineExpose({ getCanvasHost })
                             <span>锁定角块</span>
                         </button>
                         <button
+                            class="tool-button tool-button--live"
+                            :class="{ 'is-active': liveMode }"
+                            type="button"
+                            :title="liveMode ? '关闭直播模式：隐藏随机编号和查找框' : '开启直播模式：散落拼图显示随机编号，可查找编号并居中高亮'"
+                            aria-label="直播模式"
+                            :aria-pressed="liveMode"
+                            @click="emit('toggle-live-mode')"
+                        >
+                            <svg class="icon"><use href="#i-live" /></svg>
+                            <span>直播模式</span>
+                        </button>
+                        <button
                             class="tool-button tool-button--rotate"
                             type="button"
                             title="旋转选中的拼图组（右键单击/→/D 顺时针，中键单击/←/A 逆时针；双击右键/中键或 ↑↓/W/S 翻转，仅地狱）"
@@ -388,6 +412,21 @@ defineExpose({ getCanvasHost })
                                         <svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg>
                                         <span>{{ viewLocked ? '已锁定' : '锁定画面' }}</span>
                                     </button>
+                                </div>
+                                <div v-if="liveMode" class="live-find">
+                                    <label for="live-piece-number">编号</label>
+                                    <input
+                                        id="live-piece-number"
+                                        v-model="findNumber"
+                                        type="number"
+                                        min="1"
+                                        :max="info?.total ?? undefined"
+                                        inputmode="numeric"
+                                        placeholder="输入"
+                                        aria-label="要查找的拼图编号"
+                                        @keydown.enter.prevent="submitFindNumber"
+                                    />
+                                    <button type="button" title="高亮并居中显示这个编号" @click="submitFindNumber">查找</button>
                                 </div>
                                 <div class="zoom-tools" aria-label="视图控制">
                                     <button type="button" title="缩小" aria-label="缩小" @click="emit('zoom-out')">
