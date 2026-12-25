@@ -5,9 +5,9 @@ import type { FrameSnapCandidate, JigsawEngine } from './engine'
 import { applyGroupStyle, BASE_STROKE } from './sceneAppearance'
 import { getWorkspacePaneBoundaryX } from './scatter'
 import { edgeMarkKind, pieceGridCenter, placedShapeTransform, placedVisualBounds } from './rotation'
-import type { DropOutcome, PaneId, PaneViewports, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect } from './types'
+import type { DropOutcome, PaneId, PaneViewports, PlacedPiece, Point, PuzzleFrame, PuzzleGroup, Rect, ScatterOrientation } from './types'
 
-export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move' | 'rotate' | 'flip'
+export type SceneAction = 'drag-start' | 'drop' | 'snap' | 'detach' | 'spread' | 'frame-move' | 'rotate' | 'flip' | 'arrange'
 
 export interface SceneCallbacks {
     onSelect: (groupId: number | null) => void
@@ -113,6 +113,7 @@ export class PuzzleScene {
     private resizeAnimation = 0
     private busy = false
     private autoResolveOverlaps = false
+    private leftViewLocked = false
     private destroyed = false
     private selectedGroupId: number | null = null
     private hintGroupIds = new Set<number>()
@@ -179,16 +180,6 @@ export class PuzzleScene {
             visible: this.referenceOpacity > 0,
         })
         this.panes.left.pieceCamera.add(this.referenceImage)
-        for (const id of this.paneIds) {
-            if (id === 'left' || id === 'right') {
-                continue
-            }
-            const pane = this.panes[id]
-            if (pane) {
-                this.panes.right.camera.copyTransformTo(pane.pieceCamera)
-                this.panes.right.camera.copyTransformTo(pane.frameCamera)
-            }
-        }
 
         for (const group of engine.groups) {
             this.createGroupView(group)
@@ -406,15 +397,26 @@ export class PuzzleScene {
         return bounds
     }
 
-    /** 两栏分别重新适应到各自内容；新局、重新打散时使用。 */
+    /**
+     * 新局、继续、互换后重新适配各窗格：
+     * 左上拼图板适应画框；待拼区适应自己的散落拼图（最多放大到画框的适配比例）；
+     * 分组托盘适应自己的内容，最多放大到待拼区的适配比例（与待拼区拼块保持同样大小）。
+     * 没有内容的待拼区/托盘复制参考窗格的相机，避免用默认 1:1 尺度把新拖入的拼图放得很大。
+     */
     fitAll(): void {
         if (this.destroyed) {
             return
         }
+        this.fitPaneToContent('left')
+        if (!this.fitPaneToContent('right')) {
+            this.copyPaneCamera('left', 'right')
+        }
         for (const id of this.paneIds) {
-            const bounds = this.getPaneContentBounds(id)
-            if (bounds && this.panes[id]) {
-                this.panes[id].camera.fit(bounds)
+            if (id === 'left' || id === 'right') {
+                continue
+            }
+            if (!this.fitPaneToContent(id)) {
+                this.copyPaneCamera('right', id)
             }
         }
         this.emitViewportChange()
@@ -425,11 +427,110 @@ export class PuzzleScene {
         if (this.destroyed) {
             return
         }
-        const bounds = this.getPaneContentBounds(this.activePane)
-        if (bounds) {
-            this.panes[this.activePane].camera.fit(bounds)
-        }
+        this.fitPaneToContent(this.activePane)
         this.emitViewportChange()
+    }
+
+    /**
+     * “整理”按钮：把待拼区里散落的组重排成当前方向的紧凑网格，并播放补间。
+     * 返回参与重排的组数；待拼区为空返回 0；忙碌/场景销毁期间返回 null。
+     */
+    arrangeScatter(orientation: ScatterOrientation): number | null {
+        if (this.busy || this.destroyed) {
+            return null
+        }
+        const before = this.capturePlacementSnapshot()
+        const groupIds = this.engine.rearrangeScatterGroups(orientation, this.paneBoundaryX)
+        if (groupIds.length === 0) {
+            return 0
+        }
+        this.clearHint()
+        for (const groupId of groupIds) {
+            const group = this.engine.getGroup(groupId)
+            const view = this.groupViews.get(groupId)
+            if (group && view) {
+                view.position({ x: 0, y: 0 })
+                this.applyPlacementsToShapes(group)
+            }
+        }
+        this.refreshFrameGeometry()
+        this.fitPane('right')
+        if (!this.animateGroupChanges(groupIds, before, () => this.callbacks.onAction('arrange'))) {
+            this.callbacks.onAction('arrange')
+        }
+        return groupIds.length
+    }
+
+    private fitPane(paneId: PaneId): void {
+        this.fitPaneToContent(paneId)
+        this.emitViewportChange()
+    }
+
+    /** 左上画框完整适配到本栏的比例，作为其它窗格“正常大小”的参考上限。 */
+    private getBoardFitScale(): number | null {
+        const board = this.engine.board
+        return this.panes.left?.camera.fitScaleFor({ x: 0, y: 0, width: board.width, height: board.height }) ?? null
+    }
+
+    /** 待拼区内容本来的适配比例（以画框适配比例为上限）；待拼区为空时退回画框比例。 */
+    private getRightFitScale(): number | null {
+        const boardScale = this.getBoardFitScale()
+        const bounds = this.getPaneContentBounds('right')
+        const right = this.panes.right
+        if (!bounds || !right) {
+            return boardScale
+        }
+        const fitted = right.camera.fitScaleFor(bounds)
+        if (fitted === null) {
+            return boardScale
+        }
+        return boardScale === null ? fitted : Math.min(fitted, boardScale)
+    }
+
+    /**
+     * 把窗格相机适配到自己的内容。待拼区最多放大到画框的适配比例；分组托盘最多放大到
+     * 待拼区的适配比例。只剩一两块时不再把一块放大到铺满整栏（否则继续游戏一进来
+     * 就特别大），仍可手动滚轮/按钮继续放大。返回是否真的适配了内容。
+     */
+    private fitPaneToContent(paneId: PaneId): boolean {
+        const bounds = this.getPaneContentBounds(paneId)
+        const pane = this.panes[paneId]
+        if (!bounds || !pane) {
+            return false
+        }
+        let maxScale: number | undefined
+        if (paneId === 'right') {
+            maxScale = this.getBoardFitScale() ?? undefined
+        } else if (paneId !== 'left') {
+            maxScale = this.getRightFitScale() ?? undefined
+        }
+        pane.camera.fit(bounds, { maxScale })
+        return true
+    }
+
+    private copyPaneCamera(from: PaneId, to: PaneId): void {
+        const source = this.panes[from]
+        const target = this.panes[to]
+        if (!source || !target) {
+            return
+        }
+        source.camera.copyTransformTo(target.pieceCamera)
+        source.camera.copyTransformTo(target.frameCamera)
+    }
+
+    /** 待拼区与分组区域互换、或其他只改变窗格屏幕位置的布局变化后，重新测量并适配所有窗格。 */
+    relayoutPanes(): void {
+        if (this.destroyed) {
+            return
+        }
+        this.measurePaneRects()
+        this.applyStageAndClipRects()
+        this.fitAll()
+    }
+
+    /** 场景是否正在播放补间/整理动画，或已经销毁；供按钮 handler 提前拦截。 */
+    get isBusy(): boolean {
+        return this.busy || this.destroyed
     }
 
     /**
@@ -460,6 +561,17 @@ export class PuzzleScene {
 
     setAutoResolveOverlaps(enabled: boolean): void {
         this.autoResolveOverlaps = enabled
+    }
+
+    /**
+     * 左上拼图区域的画面锁定：锁定后该窗格禁止拖动平移，
+     * 滚轮缩放、缩放按钮/适应按钮和小地图之外的操作不受影响。
+     */
+    setLeftViewLocked(locked: boolean): void {
+        this.leftViewLocked = locked
+        if (locked && this.panCleanup) {
+            this.panCleanup()
+        }
     }
 
     /**
@@ -661,9 +773,20 @@ export class PuzzleScene {
             const rect = this.panes[id]?.camera.worldRect()
             return rect && point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height
         })
-        const preferred = containing.find((id) => id === this.activePane) ?? containing[0]
+        // 画框右侧缓冲区变宽后左栏视口可能伸过分界线；按世界分区优先选对应栏，
+        // 只有视口边缘都不包含该点时再退回原来的包含关系。
+        const sided = containing.filter(
+            (id) =>
+                (id !== 'left' || point.x <= this.paneBoundaryX) &&
+                (id !== 'right' || point.x >= this.paneBoundaryX),
+        )
+        const candidates = sided.length > 0 ? sided : containing
+        const preferred = candidates.find((id) => id === this.activePane) ?? candidates[0]
         const paneId = preferred ?? (point.x < this.paneBoundaryX ? 'left' : 'right')
         if (!this.panes[paneId]) {
+            return
+        }
+        if (paneId === 'left' && this.leftViewLocked) {
             return
         }
         this.activePane = paneId
@@ -1702,6 +1825,9 @@ export class PuzzleScene {
     }
 
     private beginPan(startEvent: MouseEvent, paneId: PaneId): void {
+        if (paneId === 'left' && this.leftViewLocked) {
+            return
+        }
         this.panCleanup?.()
         let lastX = startEvent.clientX
         let lastY = startEvent.clientY
@@ -1743,9 +1869,20 @@ export class PuzzleScene {
             const world = pane.camera.worldRect()
             oldCenters[id] = { x: world.x + world.width / 2, y: world.y + world.height / 2 }
         }
+        this.measurePaneRects()
+        this.applyStageAndClipRects()
+        for (const id of this.paneIds) {
+            const pane = this.panes[id]
+            if (pane && oldCenters[id]) {
+                pane.camera.centerOn(oldCenters[id])
+            }
+        }
+        this.emitViewportChange()
+    }
+
+    private applyStageAndClipRects(): void {
         const width = Math.max(1, this.container.clientWidth)
         const height = Math.max(1, this.container.clientHeight)
-        this.measurePaneRects()
         if (width !== this.stage.width() || height !== this.stage.height()) {
             this.stage.size({ width, height })
         }
@@ -1758,11 +1895,8 @@ export class PuzzleScene {
             const clip = { x: rect.x, y: rect.y, width: Math.max(1, rect.width), height: Math.max(1, rect.height) }
             pane.clipPiece.setAttrs({ clip: { ...clip } })
             pane.clipFrame.setAttrs({ clip: { ...clip } })
-            if (oldCenters[id]) {
-                pane.camera.centerOn(oldCenters[id])
-            }
+            pane.camera.batchDraw()
         }
-        this.emitViewportChange()
     }
 
 }

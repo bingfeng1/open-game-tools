@@ -293,7 +293,7 @@
 
 - 用户反馈：“移除重叠”按钮没作用，“新建分组”没用，“自动整理”应默认开启。
 - 顶栏删除“移出重叠”和“新建分组”按钮；PlayView 删除对应 emits、groupDrawing/activeView/canCreateFrame、框选处理与 FrameDrawOverlay 挂载；App 删除 `spread-overlaps`/`create-frame` 绑定与对应 composable 导出；`handleSpreadOverlaps`/`handleCreateFrame` 函数移除。引擎/场景中的旧分组框数据和渲染、分组标题栏的拖动/改名/删除/去重叠仍保留，仅不再提供新建入口；`FrameDrawOverlay.vue` 文件保留未使用；旧存档的命名分组框仍渲染并可管理。
-- `useJigsawGame.autoResolveOverlaps` 默认值从 false 改为 true；场景启动时照旧 `if (autoResolveOverlaps.value) enableAutoResolveOverlaps()`，因此新局默认开启，按钮可手动关闭。顶栏“自动整理”保持开关作用与 aria-pressed。
+- `useJigsawGame.autoResolveOverlaps` 默认值从 false 改为 true；场景启动时照旧 `if (autoResolveOverlaps.value) enableAutoResolveOverlaps()`，因此新局默认开启，按钮可手动关闭。顶栏“自动整理”保持开关作用与 aria-pressed。（后续已按用户要求改回默认 false，见文末“左上画面锁定 + 自动整理默认关闭”。）
 - 验证：vue-tsc/build 通过；浏览器自动化未完成，人工确认顶栏只剩提示/自动整理/旋转/原图/重新打散等，自动整理初始高亮并生效、可关闭，旧存档分组框仍显示。
 
 ### 2026-12-24 调整：移除“重新打散”
@@ -306,3 +306,37 @@
 - `engine.resolveMovedGroupsToNearestFree(groupIds,boundary?,allowedGroupIds?)` 与 `resolveAllOverlapsToNearestFree(boundary?,allowed?)`：碰撞 others、`relocateGroupToNearestFree` 的 obstacles 只取 allowedGroupIds；托盘组不参与命名分组框 owner/other frames（`relocate` 按 group.trayId 清空 frames 约束）。
 - `scene.afterMove` 取移动组所在窗格的组集作为 allowed；`enableAutoResolveOverlaps` 按每个 paneId 分组循环调用全量整理（不再一次扫所有世界组）。`spreadOverlaps` 仍只对 active pane 的 allowed 集合整理。
 - 效果：默认开启的自动整理只处理当前窗格内真实的重叠，不再被其他窗格的隐藏拼图挤出。验证：vue-tsc/build 通过；浏览器人工已由用户通过开关自动整理确认原症状可消失，修复仍需人工确认默认开启也不复现。
+
+### 2026-12-24 调整：去掉分组区域蒙版、待拼区与分组区域可互换、“整理”重排散落拼图
+
+- 用户反馈三件事：拼图拖到右侧分组区域后有一层灰蒙蒙的蒙版、颜色变淡；希望增加按钮让左下待拼区与右侧分组区域互换使用；拼图被拼走变少后，希望有名为“整理”的按钮把散落区重排；散落拼图在左下是横排，切到右侧要竖排。
+- 去蒙版：根因是 `.group-area` 的 `rgba(255, 250, 241, 0.35)` 背景和 `.workspace-pane.is-active` 的 `rgba(255,252,244,.035)` 高亮底色覆盖在 Konva 画布之上（`.workspace-split` z-index:2）。两者改为不设背景，激活态只保留内描边 `box-shadow`；分组区域/托盘/待拼区不再给画布盖色。
+- 可互换布局：新增 `ScatterSide = 'bottom' | 'right'`、`ScatterOrientation = 'horizontal' | 'vertical'`。PlayView 去掉 `.workspace-left` 包裹，left pane、上下分隔条、right pane、左右分隔条、group-area 都直接是 `.workspace-split` 的 grid 子项；行由 `leftBoardWeight` / 10px / `leftGroupWeight` 决定。默认：left(列1行1)、上下分隔(列1行2)、right(列1行3)、左右分隔(列2跨3行)、group-area(列3跨3行)；`.workspace-split.is-scatter-right` 时 right 换到列3跨3行、group-area 换到列1行3。窗格仍由 `data-puzzle-pane` 识别；世界边界、组归属、trayId、分区相机和分组框逻辑不变。
+- 互换按钮：HUD 控制行新增“整理”和“互换位置”两个 `.layout-tool` 按钮。`useJigsawGame.handleSwapScatterSide` 切换 `scatterSide` → nextTick → `scene.relayoutPanes()`（重新测量 `paneRects`、更新裁剪、`fitAll`）→ `scene.arrangeScatter(orientation)` 自动把散落拼图按新方向重排并播放补间 → 写存档。`SavedSession.scatterSide?` 为 v5 可选字段（缺省 `bottom`，非法值视为损坏）；继续时恢复，新局/再拼一次重置 `bottom`。
+- 散落方向：`scatter.layoutSlots` 横排沿用 `TARGET_TRAY_ASPECT=2.3` 选尽量宽扁的行数并按行填充；竖排是同一网格的转置（列数=横排行数，按列自上而下填充），块比例约为 1:2.3。`createScatteredGroups(..., orientation)`、`JigsawEngine.create(..., scatterOrientation)` 让新局直接按当前方向散落；同一 seed 的占位、洗牌、朝向/翻转分配不变。继续旧存档不重排已有位置。
+- “整理”：`engine.rearrangeScatterGroups(orientation)` 只处理没有 `trayId` 且视觉包围盒中心在世界边界右侧（待拼区）的组，不碰完成区和各托盘；按当前包围盒中心排序（横排 y→x，竖排 x→y），以初始散落槽位为最小单元（如待拼区内有合并组，按最大组视觉包围盒放大槽位，gap 同初始）经 `getScatterArrangeSlots` 生成槽位，把整组平移使其包围盒中心对准槽位中心；组内相对布局、rotation、flipped 不变，最后 `fitFramesToMembers`。不增加步数。`scene.arrangeScatter` 清提示、同步形状、`fitPane('right')` 后播放 0.24s 补间，结束时 `onAction('arrange')` 触发小地图刷新与存档。待拼区为空返回 0 并提示“没有可整理的拼图”；动画期间按钮被 busy 守卫拦下。
+- 验收：右侧分组区域里的拼图不再有半透明蒙版、颜色与直接看原图一致；点“互换位置”后待拼区与分组区域互换位置且散落拼图自动从横排变竖排（再点换回横排）；刷新/继续后互换状态与位置恢复；把若干拼图拼走或拖回完成区后点“整理”，剩余散落拼图压缩成紧凑网格且不重叠，已拼合的组/完成区/托盘里的拼图不被移动；新开局按当前方向散落；1440 与 1024 宽度下按钮可见、顶栏不溢出。
+
+### 2026-12-24 调整：左上画面锁定 + 自动整理默认关闭
+
+- 用户要求：增加“拼图区域的画面锁定按钮”，点击锁定后左上区域的画面只能放大缩小、不能拖动；并把“自动整理”默认改为关闭。
+- 控件与状态：`useJigsawGame.viewLocked`（页面内存，默认 false）、`handleToggleViewLock`；新场景建好后调用 `scene.setLeftViewLocked(viewLocked.value)`。PlayView HUD `.layout-tools` 第三按钮“锁定画面 / 已锁定”（`aria-pressed`、`i-lock`）；App 传 `:view-locked`、绑定 `@toggle-view-lock`。
+- 场景：`PuzzleScene.leftViewLocked`、`setLeftViewLocked(locked)`。`beginPan` 对 `paneId==='left'` 且锁定时直接 return（空白左键拖动不再平移左上窗格，`panCleanup` 会中止进行中的平移）；`centerOnWorld` 选中 left 且锁定时 return（小地图导航不会平移左上视野）。滚轮 `zoomAt`、按钮 `zoomBy`、`fitActivePane`、`fitAll`、窗口 resize 的原中心保持、互换后的 `relayoutPanes` 均不受影响，仍可放大缩小/适应；右侧待拼区与各托盘仍可自由拖动平移。锁定只限制画面相机平移，拼图块拖动/旋转/吸附/合并、拆片、分组框拖动照常。
+- 自动整理：`autoResolveOverlaps = ref(false)`，页面加载后默认关闭，`launchRuntime` 不再自动 `enableAutoResolveOverlaps()`；按钮仍可手动开启，开启后的语义（先清理一次已有重叠，之后只处理移动组）不变。
+- 验收：默认进入拼图页“自动整理”为未激活状态且拖动重叠时不自动挪位；点“锁定画面”后按钮高亮为“已锁定”，左上拼图区空白左键拖动不平移、滚轮与 +/−/适应仍能缩放，小地图点击不移动左上视野；右侧待拼区/托盘拖动平移不受影响；锁定后拖动拼图块、吸附合并、旋转仍正常；再点解锁后左上可拖动平移；新开/继续/再拼时锁定状态按页面内存保持并正确应用到新场景。
+
+### 2026-12-24 调整：画框右侧留出零散拼图缓冲区
+
+- 用户反馈：左上拼图区域里，示例图左侧可以放零散拼图，右侧临时放置却会被自动移到拼图内或右下位置。根因：旧 `getWorkspacePaneBoundaryX` 只在画框右侧留 `trayMinX - safeGap`（6 片简单约 428 世界单位，而一块拼图视觉宽约 882）；`scene.handleGroupDrop` 对 `targetPane==='left'` 把 `baseBounds.right + dragX` 夹到边界，抓取偏移越大左推越多（实测在画框右侧边缘松手被推回 80 世界单位≈27px），夹进画框边缘后还可能被画框吸附或自动整理的最近空位继续挪走。示例图左侧没有世界边界夹紧，所以能放。
+- 新边界：`scatter.getScatterMetrics` 计算 `slotW/slotH/gap/safeGap` 后令 `rightLooseRoom = max(slotW,slotH) * 3`、`boundaryX = board.width + rightLooseRoom`、`trayMinX = boundaryX + safeGap`，即左上拼图板在画框右边拥有约 3 个拼块槽位宽的缓冲区可自由摆放零散拼图；初始待拼区与整理槽位从 `trayMinX` 再往右开始（`getWorkspacePaneBoundaryX` 返回 `boundaryX`；`getScatterArrangeSlots` 的 regionGap ≥ 新 `metrics.regionGap`）。初始散落的横/竖排比例、seed 确定性与每片朝向/翻转分配不变，只是整体世界 X 起点右移。
+- 引擎/场景：`JigsawEngine.rearrangeScatterGroups(orientation, boundary = getWorkspacePaneBoundaryX(this.board))` 增加可选边界参数，`scene.arrangeScatter` 传入 `this.paneBoundaryX`；`relocateGroupToNearestFree` 的 `paneBoundaryX` 夹紧逻辑不变（左栏组中心仍<边界，可被自动整理放到缓冲区；右栏组仍 ≥边界）。`scene.centerOnWorld` 在当前包含集合中优先选择与世界 X 分区一致的 left/right（左栏视口变宽后可能同时包含边界右侧的点），过滤后无候选再退回原包含集合，托盘不受影响。
+- 旧存档兼容：`SavedSession.scatterLayoutVersion?: number`（当前版本 2；`buildSavedSession` 写入，`normalizeSession` 在 v5 只接受 2 或缺省）。继续旧记录（缺字段）时 `useJigsawGame.launchRuntime` 先调 `scatter.migrateLegacyScatterLayout(board, groups, frames)`：按旧公式 `max(board.width+gap, board.width+0.65*slot-safeGap)` 得旧边界，把视觉包围盒中心在旧边界右侧的非托盘组整体 `x += newBoundary - legacyBoundary`，托盘组不动，中心在旧边界右侧的命名框一起平移；其余组不动。随后 `JigsawEngine.restore`，`handleContinue` 末尾 `persistNow` 将新坐标连同 `scatterLayoutVersion: 2` 写回；以后继续不再平移。相对布局、rotation/flipped、步数、进度和完成判定都不受影响。
+- 验收：在左上拼图区域把零散拼图临时放在示例图左侧、右侧（包括画框右缘、pane 右下角）都应保持松手位置不回弹、被左推或被自动挪走（自动整理自行开启时重叠仍按原规则挪到最近空位，属预期）；右侧缓冲区可并排放下多块零散拼图；待拼区初始/整理仍全部在右栏（世界边界右侧），横排竖排不变；继续旧版本存档时待拼区拼图不会跑到左上拼图板，位置相对旧存档保持不变，随后自动保存为新版本；已有新版本存档继续不重复平移。
+
+### 2026-12-24 修复：分组托盘只剩一两块时继续游戏被放大
+
+- 用户反馈：分组区域只剩一两张拼图，退出（暂存返回首页）再继续后拼图被放大很大，且无法缩小到正常大小。
+- 根因：`PaneCamera.fit` 用“内容填满窗格”算比例，托盘只有 1–2 块时 fit 比例约 0.7（600px 大块）；`minScale = fit * 0.72` 只允许缩到 72%，缩不回去。另外场景构造在 `fitAll()` 之前把 `right` 相机（此时仍是默认 identity scale 1）复制给默认托盘，新局托盘相机是 1:1（待拼区约 0.15），拖入托盘会巨大且跨尺度抓取错位。
+- 相机：`PaneCamera.fitScaleFor(bounds)` 拆出只算比例（无效返回 null）；`fit(bounds, { maxScale })` 可把适配比例压到给定上限；`minScale = Math.max(0.02, scale * 0.2)`（从适应比例可再缩小约 5 倍），`maxScale = Math.max(2.6, scale * 8)` 不变。
+- `scene.fitAll()`：先 `fitPaneToContent('left')`（画框无上限）→ 有内容则 fit `right`（上限 `getBoardFitScale()`=画框完整适配比例），无内容则 `copyPaneCamera('left','right')` → 对每个托盘：有内容则 fit（上限 `getRightFitScale()` = 待拼区内容自身适配比例，且不超过画框适配比例；待拼区为空回退画框适配比例），无内容则 `copyPaneCamera('right', tray)`。删除构造器里 fitAll 之前 right→托盘 的复制循环。`fitPaneToContent` 返回是否有内容被适配；`fitActivePane`、`fitPane('right')` 复用同一上限规则；`copyPaneCamera` 同时复制 pieceCamera 与 frameCamera。
+- 效果/验收：新局 6 片默认托盘相机与待拼区同尺度约 0.14 而非 1；拖入托盘不巨大。托盘放 2 块后退出→继续，托盘相机比例与退出前一致（0.1408），2 块的位置和屏幕尺寸不变，不再放大。托盘只有 1–2 块时滚轮可连续缩小（0.1408→0.0543，旧下限约 0.101），放大/缩小/平移正常；点“适应”最多回到待拼区/画框参考比例而非铺满整栏。把 6 块全放托盘（待拼区空）再继续：右窗格复制画框相机 0.3453、托盘按内容 fit 0.1849，无异常。跨窗格抓取偏移、autoResolve/锁定/互换/整理不受影响。

@@ -10,7 +10,7 @@ import {
     placedVisualBounds,
     rotateVector,
 } from './rotation'
-import { createScatteredGroups } from './scatter'
+import { createScatteredGroups, getScatterArrangeSlots, getWorkspacePaneBoundaryX } from './scatter'
 import type {
     BoardGeometry,
     DetachOutcome,
@@ -23,6 +23,7 @@ import type {
     PuzzleGroup,
     Rect,
     SavedGroup,
+    ScatterOrientation,
     SnapCandidate,
 } from './types'
 
@@ -71,8 +72,19 @@ export class JigsawEngine {
         this.reindex()
     }
 
-    static create(board: BoardGeometry, seed: number, difficulty: Difficulty = 'easy'): JigsawEngine {
-        return new JigsawEngine(board, createScatteredGroups(board, seed, difficulty !== 'easy', difficulty === 'hell'), 0, 0, difficulty)
+    static create(
+        board: BoardGeometry,
+        seed: number,
+        difficulty: Difficulty = 'easy',
+        scatterOrientation: ScatterOrientation = 'horizontal',
+    ): JigsawEngine {
+        return new JigsawEngine(
+            board,
+            createScatteredGroups(board, seed, difficulty !== 'easy', difficulty === 'hell', scatterOrientation),
+            0,
+            0,
+            difficulty,
+        )
     }
 
     /** 简单模式不启用旋转；普通/困难/地狱启用。 */
@@ -462,6 +474,56 @@ export class JigsawEngine {
         this.pieceToGroup.set(pieceId, newGroup.id)
         this.fitFramesToMembers()
         return { pieceId, sourceGroupId: group.id, newGroupId: newGroup.id }
+    }
+
+    /**
+     * “整理”散落拼图：把当前待在待拼区（没有 trayId 且在世界边界右侧）的组，
+     * 按 orientation 重排成紧凑的横排/竖排网格。只平移整组，保留组内布局、朝向与翻转；
+     * 不改步数，不碰完成区和各分组托盘里的拼图。返回参与重排的组 id。
+     */
+    rearrangeScatterGroups(
+        orientation: ScatterOrientation,
+        boundary = getWorkspacePaneBoundaryX(this.board),
+    ): number[] {
+        const items = this.groups
+            .filter((group) => !group.trayId)
+            .map((group) => {
+                const bounds = this.getGroupBounds(group)
+                return {
+                    group,
+                    bounds,
+                    centerX: bounds.x + bounds.width / 2,
+                    centerY: bounds.y + bounds.height / 2,
+                }
+            })
+            .filter((item) => item.bounds.x + item.bounds.width / 2 >= boundary)
+        if (items.length === 0) {
+            return []
+        }
+        items.sort((a, b) =>
+            orientation === 'vertical'
+                ? a.centerX - b.centerX || a.centerY - b.centerY
+                : a.centerY - b.centerY || a.centerX - b.centerX,
+        )
+        const slots = getScatterArrangeSlots(
+            this.board,
+            items.map((item) => item.bounds),
+            orientation,
+        )
+        for (const [index, item] of items.entries()) {
+            const slot = slots[index]
+            if (!slot) {
+                continue
+            }
+            const dx = slot.x + slot.width / 2 - (item.bounds.x + item.bounds.width / 2)
+            const dy = slot.y + slot.height / 2 - (item.bounds.y + item.bounds.height / 2)
+            for (const piece of item.group.pieces) {
+                piece.x += dx
+                piece.y += dy
+            }
+        }
+        this.fitFramesToMembers()
+        return items.map((item) => item.group.id)
     }
 
     getFrame(frameId: number): PuzzleFrame | undefined {
